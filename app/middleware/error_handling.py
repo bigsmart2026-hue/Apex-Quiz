@@ -98,12 +98,18 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         return request.client.host if request.client else "unknown"
 
     @staticmethod
-    def _limit_for_path(path: str) -> int:
+    def _bucket_for_path(path: str) -> tuple[str, int]:
+        """Return (bucket name, limit) so each traffic class has its own counter.
+
+        Counters are keyed by caller + bucket. Sharing one counter across all
+        routes let ordinary traffic exhaust the much smaller auth limit and
+        caused unrelated endpoints (e.g. checkout) to return 429.
+        """
         if path in AUTH_RATE_LIMIT_PATHS:
-            return settings.RATE_LIMIT_AUTH_REQUESTS
+            return "auth", settings.RATE_LIMIT_AUTH_REQUESTS
         if path in AI_RATE_LIMIT_PATHS:
-            return settings.RATE_LIMIT_AI_REQUESTS
-        return settings.RATE_LIMIT_REQUESTS
+            return "ai", settings.RATE_LIMIT_AI_REQUESTS
+        return "general", settings.RATE_LIMIT_REQUESTS
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         # Skip rate limiting for exempt paths
@@ -126,8 +132,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         client_ip = self._client_ip(request)
         user_id = getattr(request.state, "user_id", None)
-        identifier = f"user:{user_id}" if user_id else f"ip:{client_ip}"
-        limit = self._limit_for_path(request.url.path)
+        bucket, limit = self._bucket_for_path(request.url.path)
+        caller = f"user:{user_id}" if user_id else f"ip:{client_ip}"
+        identifier = f"{bucket}:{caller}"
 
         try:
             allowed, remaining = await rate_limit_cache.check_limit(
