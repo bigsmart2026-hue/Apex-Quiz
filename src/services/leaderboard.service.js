@@ -1,6 +1,6 @@
-import { query, collection, orderBy, limit, getDocs } from 'firebase/firestore';
+﻿import { query, collection, orderBy, limit, getDocs } from 'firebase/firestore';
 import { db } from './firebase.config';
-import { USERS_COLLECTION } from '../utils/constants';
+import { PUBLIC_PROFILES_COLLECTION } from '../utils/constants';
 import { getLevel, getLevelName } from '../utils/progression';
 
 const LEADERBOARD_LIMIT = 50;
@@ -45,11 +45,11 @@ function localLeaderboard() {
   }
 }
 
-/** Global leaderboard — top users by total XP. */
+/** Global leaderboard - top users by total XP. */
 export async function getGlobalLeaderboard() {
   if (!db) return localLeaderboard();
   const q = query(
-    collection(db, USERS_COLLECTION),
+    collection(db, PUBLIC_PROFILES_COLLECTION),
     orderBy('xp', 'desc'),
     limit(LEADERBOARD_LIMIT)
   );
@@ -57,11 +57,11 @@ export async function getGlobalLeaderboard() {
   return decorate(snapshot);
 }
 
-/** Weekly leaderboard — top users by XP earned this week. */
+/** Weekly leaderboard - top users by XP earned this week. */
 export async function getWeeklyLeaderboard() {
   if (!db) return localLeaderboard();
   const q = query(
-    collection(db, USERS_COLLECTION),
+    collection(db, PUBLIC_PROFILES_COLLECTION),
     orderBy('weeklyXp', 'desc'),
     limit(LEADERBOARD_LIMIT)
   );

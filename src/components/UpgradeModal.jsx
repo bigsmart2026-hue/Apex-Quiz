@@ -89,7 +89,7 @@ export default function UpgradeModal() {
           <div className="flex items-center justify-between mb-2">
             <span className="font-heading text-slate-900 dark:text-white">Free</span>
             <div className="flex items-center gap-2">
-              <span className="text-sm font-bold text-slate-900 dark:text-white">$0</span>
+              <span className="text-sm font-bold text-slate-900 dark:text-white">₦0</span>
               {!isPremium && <Badge variant="slate">Current</Badge>}
             </div>
           </div>

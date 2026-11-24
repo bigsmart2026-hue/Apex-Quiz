@@ -11,6 +11,7 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import { auth } from '../services/firebase.config';
+import { apiFetch, clearBackendSession } from '../services/backend/apiClient';
 import useQuizStore from '../store/useQuizStore';
 import { getAuthErrorMessage, shouldUseRedirectFlow } from '../utils/authErrors';
 
@@ -18,7 +19,26 @@ const POPUP_FALLBACK_CODES = new Set([
   'auth/popup-blocked',
   'auth/operation-not-supported-in-this-environment',
   'auth/web-storage-unsupported',
+  'auth/popup-timeout',
 ]);
+
+// A popup that never settles (common on some mobile browsers) otherwise leaves
+// the button stuck. After this long we fall back to the redirect flow.
+const POPUP_TIMEOUT_MS = 20000;
+
+function withPopupTimeout(popupPromise, ms = POPUP_TIMEOUT_MS) {
+  // The popup promise may still reject after the timeout wins the race.
+  popupPromise.catch(() => {});
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error('Sign-in popup timed out');
+      err.code = 'auth/popup-timeout';
+      reject(err);
+    }, ms);
+  });
+  return Promise.race([popupPromise, timeout]).finally(() => clearTimeout(timer));
+}
 
 let redirectResultPromise = null;
 
@@ -99,6 +119,7 @@ export function useFirebaseAuth() {
         clearRedirectPending();
         login(toAppUser(firebaseUser));
       } else {
+        clearBackendSession();
         logout();
       }
     });
@@ -119,7 +140,7 @@ export function useFirebaseAuth() {
         await signInWithRedirect(auth, provider);
         return;
       }
-      const cred = await signInWithPopup(auth, provider);
+      const cred = await withPopupTimeout(signInWithPopup(auth, provider));
       if (cred?.user) login(toAppUser(cred.user));
     } catch (err) {
       clearRedirectPending();
@@ -169,6 +190,12 @@ export function useFirebaseAuth() {
 
   const logoutUser = async () => {
     setAuthError(null);
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Local sign-out must still proceed if the backend is unreachable.
+    }
+    clearBackendSession();
     await signOut(auth);
   };
 

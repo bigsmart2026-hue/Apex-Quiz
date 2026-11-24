@@ -93,20 +93,29 @@ Copy `.env.example` to `.env` and fill in local values. Never commit `.env`.
 |----------|---------|-------------|
 | `DATABASE_URL` | `sqlite+aiosqlite:///./apex_quiz.db` | SQLAlchemy URL. Use PostgreSQL in production |
 | `SECRET_KEY` | dev placeholder | **Required in production**; long random string |
+| `JWT_ISSUER` | `apex-quiz` | Expected JWT issuer claim |
+| `JWT_AUDIENCE` | `apex-quiz-api` | Expected JWT audience claim |
+| `FIREBASE_PROJECT_ID` | - | **Required in production**; verifies Firebase ID tokens |
 | `DEBUG` | `false` | Enables `/docs` and verbose SQL |
 | `ENVIRONMENT` | `development` | `production` on Vercel |
 | `CORS_ORIGINS` | localhost origins | JSON array of allowed frontend origins |
+| `TRUST_PROXY_HEADERS` | `false` | Set `true` only behind a trusted proxy (e.g. Vercel) |
+| `RATE_LIMIT_AUTH_REQUESTS` | `10` | Auth attempts allowed per window |
+| `RATE_LIMIT_AI_REQUESTS` | `20` | AI/PDF requests allowed per window |
 | `GEMINI_API_KEY` | - | **Required** Google Gemini API key |
 | `GEMINI_FLASH_MODEL` | `gemini-3.6-flash` | Primary generation model |
 | `GEMINI_FALLBACK_MODELS` | `gemini-3.8-flash,gemini-3.5-flash` | Failover models |
 | `PAYSTACK_SECRET_KEY` | - | Paystack secret key (server only) |
 | `PAYSTACK_PUBLIC_KEY` | - | Paystack public key (safe for client config) |
 | `PAYSTACK_PLAN_CODE` | - | Payment plan code (`PLN_...`) |
-| `PAYSTACK_CURRENCY` | `USD` | Plan currency, e.g. `NGN` |
-| `PAYSTACK_AMOUNT` | `499` | Amount in the smallest unit; the plan price takes precedence |
+| `PAYSTACK_CURRENCY` | `NGN` | Plan currency, e.g. `NGN` |
+| `PAYSTACK_AMOUNT` | `255000` | Amount in the smallest unit (`₦2,550`); the plan price takes precedence |
 | `PAYSTACK_CALLBACK_URL` | `http://localhost:5175/payment/callback` | Frontend callback route |
 | `REDIS_URL` | `redis://localhost:6379/0` | Optional cache |
 | `PDF_MAX_MB` | `20` | Max PDF upload size (see Vercel limits below) |
+| `PDF_MAX_PAGES` | `50` | Maximum pages processed per PDF |
+| `PDF_MAX_EXTRACTED_CHARS` | `300000` | Maximum extracted text per PDF |
+| `PDF_PROCESS_TIMEOUT_SECONDS` | `50` | Per-document processing timeout |
 | `FREE_QUESTION_MAX` | `10` | Max questions for free tier |
 | `PREMIUM_QUESTION_MAX` | `50` | Max questions for premium tier |
 | `STRUCTURE_QUALITY_THRESHOLD` | `0.6` | Minimum extraction quality |
@@ -135,7 +144,9 @@ Vite only exposes variables prefixed with `VITE_`.
 2. Copy the plan code (`PLN_...`), secret key (`sk_...`), and set them in `.env`:
    - `PAYSTACK_SECRET_KEY`
    - `PAYSTACK_PLAN_CODE`
-   - `PAYSTACK_CURRENCY` and `PAYSTACK_AMOUNT` (amount in the smallest unit; the plan's price overrides this).
+   - `PAYSTACK_CURRENCY=NGN` and `PAYSTACK_AMOUNT=255000` (smallest unit; `₦2,550`).
+     The plan's own price/currency overrides these, so keep the dashboard plan in
+     **NGN** too — a USD plan hides the local bank/NIP channels on checkout.
 3. Set `PAYSTACK_CALLBACK_URL` to `<frontend-origin>/payment/callback`, and make sure
    every frontend origin is listed in `CORS_ORIGINS` (JSON array).
 4. *(Optional)* Add a webhook in **Settings → API Keys & Webhooks** pointing to
@@ -184,7 +195,7 @@ GEMINI_API_KEY
 PAYSTACK_SECRET_KEY
 PAYSTACK_PLAN_CODE
 PAYSTACK_CURRENCY=NGN
-PAYSTACK_AMOUNT=943700
+PAYSTACK_AMOUNT=255000
 PAYSTACK_CALLBACK_URL=https://<your-domain>/payment/callback
 CORS_ORIGINS=["https://<your-domain>"]
 DEBUG=false
@@ -229,9 +240,28 @@ Or connect the GitHub repository in the Vercel dashboard and let every push to
 - Keep `PAYSTACK_SECRET_KEY`, `SECRET_KEY`, and `GEMINI_API_KEY` in Vercel
   environment variables, never in source.
 - Rotate any key that has been shared in chat, logs, or a public repository.
-- Paystack webhooks are verified with the `x-paystack-signature` HMAC-SHA512 header.
+- Paystack webhooks are verified with the `x-paystack-signature` HMAC-SHA512 header,
+  and payment/webhook references are claimed idempotently before activation.
+- The backend accepts Firebase ID tokens (verified against Google's signing certs)
+  and issues short-lived JWTs for API access. Sign-out revokes previously issued
+  server tokens with a per-user token version.
 - Firebase web config (`VITE_FIREBASE_*`) is public by design; protect data with
-  Firestore Security Rules (`npm run deploy:rules`).
+  Firestore Security Rules (`npm run deploy:rules`). Rules must be deployed before
+  enabling public leaderboards or challenges in production.
+- Private `users` profiles are owner-only. Other users can read only
+  `publicProfiles`, which intentionally excludes email and private progress.
+
+### Known limitations
+
+- Quiz scoring, XP, and leaderboard entries are still computed/client-written in
+  Firestore. Rules constrain ranges and ownership, but a determined client can
+  still inflate its own score. Fully server-authoritative scoring requires
+  backend-issued quiz sessions and server-held answer keys.
+- Generated quiz questions are delivered to the client with their answers, so a
+  determined user can inspect them. Moving answer checking server-side is part of
+  the same server-authoritative scoring work.
+- Deploy `firestore.rules` before relying on the new public-profile and
+  challenge/notification rules in production.
 - Never commit Firebase service-account JSON. `seed.js` reads it from
   `FIREBASE_SERVICE_ACCOUNT_PATH` at runtime.
 
@@ -250,6 +280,7 @@ Or connect the GitHub repository in the Vercel dashboard and let every push to
 | GET | `/api/auth/upgrade/verify?reference=...` | Verify a payment and activate premium |
 | POST | `/api/auth/cancel` | Disable the Paystack subscription |
 | POST | `/api/auth/paystack/webhook` | Paystack webhook (signature verified) |
+| GET | `/api/banks?country=nigeria&currency=NGN` | List all supported banks (paginated, filters forwarded) |
 
 ### Quiz Generation
 | Method | Endpoint | Description |

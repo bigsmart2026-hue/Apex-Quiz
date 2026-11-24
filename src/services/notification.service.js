@@ -26,10 +26,11 @@ export function sendChallengeNotification(targetUid, { fromUid, fromName, challe
 /**
  * Sends a challenge-created confirmation to the creator.
  */
-export function sendChallengeCreatedNotification(creatorUid, { challengeCode, opponentName, categoryName }) {
+export function sendChallengeCreatedNotification(creatorUid, { fromUid, challengeCode, opponentName, categoryName }) {
   if (!db) return Promise.resolve(null);
   return addDoc(notifsCol(creatorUid), {
     type: 'challenge-created',
+    fromUid,
     challengeCode,
     opponentName,
     categoryName,

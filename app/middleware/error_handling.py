@@ -1,4 +1,4 @@
-"""Middleware for error handling, logging, and request processing."""
+﻿"""Middleware for error handling, logging, and request processing."""
 import time
 import uuid
 import logging
@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
 
+from app.auth.security import decode_token
 from app.schemas.common import ErrorCode, ErrorDetail, ErrorResponse
 from app.services.cache import rate_limit_cache
 from app.config.settings import get_settings
@@ -16,6 +17,21 @@ from app.config.settings import get_settings
 
 settings = get_settings()
 logger = logging.getLogger(__name__)
+
+AUTH_RATE_LIMIT_PATHS = {
+    "/api/auth/login",
+    "/api/auth/register",
+    "/api/auth/firebase",
+    "/api/auth/refresh",
+    "/api/auth/upgrade",
+    "/api/auth/upgrade/verify",
+}
+AI_RATE_LIMIT_PATHS = {
+    "/api/quiz/generate",
+    "/api/quiz/generate/text",
+    "/api/study-aids/generate",
+    "/api/study-aids/generate/pdf",
+}
 
 
 class RequestIDMiddleware(BaseHTTPMiddleware):
@@ -73,6 +89,22 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         super().__init__(app)
         self.exempt_paths = exempt_paths or ["/health", "/api/health", "/docs", "/openapi.json", "/redoc"]
 
+    @staticmethod
+    def _client_ip(request: Request) -> str:
+        if settings.TRUST_PROXY_HEADERS:
+            forwarded = request.headers.get("x-forwarded-for", "")
+            if forwarded:
+                return forwarded.split(",", 1)[0].strip()
+        return request.client.host if request.client else "unknown"
+
+    @staticmethod
+    def _limit_for_path(path: str) -> int:
+        if path in AUTH_RATE_LIMIT_PATHS:
+            return settings.RATE_LIMIT_AUTH_REQUESTS
+        if path in AI_RATE_LIMIT_PATHS:
+            return settings.RATE_LIMIT_AI_REQUESTS
+        return settings.RATE_LIMIT_REQUESTS
+
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         # Skip rate limiting for exempt paths
         if request.url.path in self.exempt_paths:
@@ -82,21 +114,41 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if request.url.path.startswith("/health") or request.url.path.startswith("/api/health"):
             return await call_next(request)
 
-        # Get client identifier
-        client_ip = request.client.host if request.client else "unknown"
+        # Identify authenticated callers when possible, without a DB lookup.
+        auth_header = request.headers.get("authorization", "")
+        if auth_header.lower().startswith("bearer "):
+            try:
+                payload = decode_token(auth_header.split(" ", 1)[1].strip())
+                if payload.type == "access":
+                    request.state.user_id = payload.sub
+            except ValueError:
+                pass
+
+        client_ip = self._client_ip(request)
         user_id = getattr(request.state, "user_id", None)
         identifier = f"user:{user_id}" if user_id else f"ip:{client_ip}"
+        limit = self._limit_for_path(request.url.path)
 
-        # Check rate limit (fail-open if Redis is down)
         try:
             allowed, remaining = await rate_limit_cache.check_limit(
                 identifier,
-                settings.RATE_LIMIT_REQUESTS,
+                limit,
                 settings.RATE_LIMIT_WINDOW
             )
         except Exception:
-            logger.warning("Rate limit check failed (Redis down?), allowing request")
-            return await call_next(request)
+            logger.exception("Rate limit check failed")
+            return JSONResponse(
+                status_code=503,
+                content=ErrorResponse(
+                    error=ErrorDetail(
+                        code=ErrorCode.SERVICE_UNAVAILABLE,
+                        message="Rate limiting is temporarily unavailable",
+                        recoverable=True,
+                        suggestions=["Try again in a moment"],
+                    ),
+                    request_id=getattr(request.state, "request_id", None)
+                ).model_dump(mode="json"),
+            )
         
         if not allowed:
             return JSONResponse(
@@ -109,16 +161,16 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                         suggestions=[f"Try again in {settings.RATE_LIMIT_WINDOW} seconds"]
                     ),
                     request_id=getattr(request.state, "request_id", None)
-                ).model_dump("json"),
+                ).model_dump(mode="json"),
                 headers={
-                    "X-RateLimit-Limit": str(settings.RATE_LIMIT_REQUESTS),
+                    "X-RateLimit-Limit": str(limit),
                     "X-RateLimit-Remaining": "0",
                     "X-RateLimit-Reset": str(settings.RATE_LIMIT_WINDOW),
                 }
             )
         
         response = await call_next(request)
-        response.headers["X-RateLimit-Limit"] = str(settings.RATE_LIMIT_REQUESTS)
+        response.headers["X-RateLimit-Limit"] = str(limit)
         response.headers["X-RateLimit-Remaining"] = str(remaining)
         return response
 

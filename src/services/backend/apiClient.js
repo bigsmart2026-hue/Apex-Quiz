@@ -1,18 +1,20 @@
 /**
  * Minimal HTTP client for the Apex Quiz FastAPI backend.
  *
- * Auth is invisible: the app provisions a guest backend account on first
- * use (register → login, credentials kept in localStorage) and refreshes
- * the JWT automatically. No login UI required.
+ * The backend session is derived from the current Firebase user: the client
+ * sends a short-lived Firebase ID token to `/api/auth/firebase` and receives
+ * a backend access/refresh pair. No guest credentials are stored locally.
  *
  * Backend error bodies are `{ detail: { code, message, suggestions } }`.
  */
+
+import { auth } from '../firebase.config';
 
 const DEFAULT_BACKEND_URL = import.meta.env.DEV ? 'http://localhost:8000' : '';
 const BACKEND_URL = (import.meta.env.VITE_BACKEND_URL ?? DEFAULT_BACKEND_URL).replace(/\/$/, '');
 
 const TOKEN_KEY = 'apex-quiz-backend-tokens';
-const CRED_KEY = 'apex-quiz-backend-guest';
+const LEGACY_CRED_KEY = 'apex-quiz-backend-guest';
 
 export const isBackendConfigured = () => true;
 
@@ -51,28 +53,19 @@ function writeTokens(tokens) {
   }
 }
 
-function readCreds() {
+function clearLegacyCredentials() {
   try {
-    return JSON.parse(localStorage.getItem(CRED_KEY) || 'null');
+    localStorage.removeItem(LEGACY_CRED_KEY);
   } catch {
-    return null;
+    // ignore
   }
 }
 
-function writeCreds(creds) {
-  try {
-    if (creds) localStorage.setItem(CRED_KEY, JSON.stringify(creds));
-    else localStorage.removeItem(CRED_KEY);
-  } catch {
-    // storage unavailable
-  }
+/** Remove all backend session material (call on logout). */
+export function clearBackendSession() {
+  writeTokens(null);
+  clearLegacyCredentials();
 }
-
-const randomSecret = (length = 24) => {
-  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*';
-  const bytes = crypto.getRandomValues(new Uint8Array(length));
-  return Array.from(bytes, (b) => chars[b % chars.length]).join('');
-};
 
 function parseError(status, body) {
   const detail = body?.detail ?? body?.error ?? {};
@@ -113,19 +106,48 @@ async function rawFetch(path, { method = 'GET', json, formData, token } = {}) {
   return data?.data !== undefined ? data : { data };
 }
 
+async function getFirebaseUser() {
+  // Firebase restores its session asynchronously; wait for it before deciding
+  // that the visitor is signed out.
+  if (typeof auth.authStateReady === 'function') {
+    await auth.authStateReady();
+  }
+  return auth.currentUser;
+}
+
+async function loginWithFirebase(firebaseUser, forceRefresh = false) {
+  const idToken = await firebaseUser.getIdToken(forceRefresh);
+  const response = await rawFetch('/api/auth/firebase', {
+    method: 'POST',
+    json: { id_token: idToken },
+  });
+  writeTokens({ ...response.data, firebase_uid: firebaseUser.uid });
+  return response.data.access_token;
+}
+
 /**
- * Verifies the stored session, refreshing or provisioning as needed.
- * @returns {Promise<string|null>} access token, or null when backend is down.
+ * Verifies the stored session, refreshing or exchanging the Firebase token.
+ * @returns {Promise<string|null>} access token, or null when signed out/backend down.
  */
 export async function ensureBackendSession() {
-  const tokens = readTokens();
+  const firebaseUser = await getFirebaseUser();
+  if (!firebaseUser) {
+    clearBackendSession();
+    return null;
+  }
+
+  let tokens = readTokens();
+  if (tokens && tokens.firebase_uid !== firebaseUser.uid) {
+    clearBackendSession();
+    tokens = null;
+  }
   if (tokens?.access_token) {
     try {
       await rawFetch('/api/auth/me', { token: tokens.access_token });
       return tokens.access_token;
     } catch (err) {
       if (err instanceof BackendUnavailableError) return null;
-      // fall through to refresh / re-login
+      // fall through to refresh / Firebase exchange
     }
   }
 
@@ -135,64 +157,20 @@ export async function ensureBackendSession() {
         method: 'POST',
         json: { refresh_token: tokens.refresh_token },
       });
-      writeTokens(refreshed.data);
+      writeTokens({ ...refreshed.data, firebase_uid: firebaseUser.uid });
       return refreshed.data.access_token;
     } catch (err) {
       if (err instanceof BackendUnavailableError) return null;
-      // fall through to login / register
+      // fall through to a fresh Firebase exchange
     }
   }
 
-  let creds = readCreds();
-  if (creds) {
-    try {
-      return await loginWithCreds(creds);
-    } catch (err) {
-      if (err instanceof BackendUnavailableError) return null;
-      creds = null;
-      writeCreds(null);
-    }
-  }
-
-  if (!creds) {
-    creds = {
-      email: `guest_${crypto.randomUUID().slice(0, 8)}@apexquiz.app`,
-      password: randomSecret(),
-    };
-    try {
-      const reg = await rawFetch('/api/auth/register', {
-        method: 'POST',
-        json: { ...creds, full_name: 'Guest' },
-      });
-      writeTokens(reg.data);
-      writeCreds(creds);
-      return reg.data.access_token;
-    } catch (err) {
-      if (err instanceof BackendUnavailableError) return null;
-      throw err;
-    }
-  }
-
-  return null;
-}
-
-async function loginWithCreds(creds) {
-  const form = new URLSearchParams({ username: creds.email, password: creds.password });
-  let res;
   try {
-    res = await fetch(`${BACKEND_URL}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: form,
-    });
-  } catch {
-    throw new BackendUnavailableError();
+    return await loginWithFirebase(firebaseUser);
+  } catch (err) {
+    if (err instanceof BackendUnavailableError) return null;
+    throw err;
   }
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw parseError(res.status, data);
-  writeTokens(data.data);
-  writeCreds(creds);
-  return data.data.access_token;
 }
 
 /**
@@ -208,10 +186,16 @@ export async function apiFetch(path, { method = 'GET', json, formData } = {}) {
     return await rawFetch(path, { method, json, formData, token });
   } catch (err) {
     if (err instanceof BackendApiError && err.status === 401) {
-      writeTokens(null);
-      const retryToken = await ensureBackendSession();
-      if (!retryToken) throw new BackendUnavailableError();
-      return rawFetch(path, { method, json, formData, token: retryToken });
+      const firebaseUser = await getFirebaseUser();
+      if (!firebaseUser) throw new BackendApiError({ status: 401, code: 'UNAUTHORIZED', message: 'Sign in required' });
+      clearBackendSession();
+      try {
+        const retryToken = await loginWithFirebase(firebaseUser, true);
+        return await rawFetch(path, { method, json, formData, token: retryToken });
+      } catch (exchangeError) {
+        if (exchangeError instanceof BackendUnavailableError) throw exchangeError;
+        throw exchangeError;
+      }
     }
     throw err;
   }

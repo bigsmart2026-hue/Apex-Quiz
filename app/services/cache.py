@@ -1,5 +1,7 @@
 """Redis caching service."""
+import asyncio
 import hashlib
+import time
 from typing import Optional, Any, TypeVar, Generic
 
 import redis.asyncio as redis
@@ -144,12 +146,38 @@ class PDFCacheService(CacheService):
 
 
 class RateLimitCache(CacheService):
-    """Rate limiting cache."""
-    
+    """Rate limiting cache with an in-process fallback.
+
+    Redis is preferred for multi-instance consistency. When Redis is
+    unavailable the middleware must not become a fail-open bypass, so this
+    bounded local window still enforces a limit per process.
+    """
+
     def __init__(self):
         super().__init__()
         self.prefix = "ratelimit"
-    
+        self._local: dict[str, tuple[int, float]] = {}
+        self._local_lock = asyncio.Lock()
+        self._redis_retry_at = 0.0
+
+    def _local_check(
+        self, identifier: str, limit: int, window_seconds: int
+    ) -> tuple[bool, int]:
+        now = time.monotonic()
+        key = identifier
+        count, expires_at = self._local.get(key, (0, now + window_seconds))
+        if now >= expires_at:
+            count, expires_at = 0, now + window_seconds
+        if count >= limit:
+            return False, 0
+        count += 1
+        self._local[key] = (count, expires_at)
+        if len(self._local) > 10_000:
+            for stale_key, (_, stale_expiry) in list(self._local.items()):
+                if stale_expiry <= now:
+                    self._local.pop(stale_key, None)
+        return True, max(0, limit - count)
+
     async def check_limit(
         self,
         identifier: str,
@@ -157,20 +185,29 @@ class RateLimitCache(CacheService):
         window_seconds: int
     ) -> tuple[bool, int]:
         """Check if rate limit exceeded. Returns (allowed, remaining)."""
-        client = await self._get_client()
-        key = self._make_key(self.prefix, identifier)
-        
-        current = await client.get(key)
-        if current is None:
-            await client.setex(key, window_seconds, 1)
-            return True, limit - 1
-        
-        count = int(current)
-        if count >= limit:
-            return False, 0
-        
-        await client.incr(key)
-        return True, limit - count - 1
+        now = time.monotonic()
+        if now >= self._redis_retry_at:
+            try:
+                client = await self._get_client()
+                key = self._make_key(self.prefix, identifier)
+
+                current = await client.get(key)
+                if current is None:
+                    await client.setex(key, window_seconds, 1)
+                    return True, limit - 1
+
+                count = int(current)
+                if count >= limit:
+                    return False, 0
+
+                await client.incr(key)
+                return True, limit - count - 1
+            except Exception:
+                # Retry Redis soon, but enforce limits locally meanwhile.
+                self._redis_retry_at = now + 30.0
+
+        async with self._local_lock:
+            return self._local_check(identifier, limit, window_seconds)
 
 
 # Singleton instances

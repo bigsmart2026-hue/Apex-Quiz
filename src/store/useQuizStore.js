@@ -315,10 +315,13 @@ const useQuizStore = create(
           set({ leaderboard: entries });
         } catch (err) {
           console.error('[leaderboard] load failed:', err);
-          set({
-            leaderboard: [],
-            leaderboardError: 'Something went wrong while loading the leaderboard.',
-          });
+          let leaderboardError = 'Something went wrong while loading the leaderboard.';
+          if (err?.code === 'permission-denied') {
+            leaderboardError = 'Leaderboard access was denied. Firestore rules may not allow reading public profiles.';
+          } else if (err?.code === 'unavailable') {
+            leaderboardError = 'Could not reach the database. Check your connection and try again.';
+          }
+          set({ leaderboard: [], leaderboardError });
         }
       },
 

@@ -37,11 +37,13 @@ async_session_maker = async_sessionmaker(
 )
 
 
-_PAYSTACK_COLUMNS = {
+_USER_COLUMNS = {
     "paystack_customer_id": "VARCHAR(255)",
     "paystack_subscription_id": "VARCHAR(255)",
     "paystack_email_token": "VARCHAR(255)",
     "paystack_reference": "VARCHAR(255)",
+    "firebase_uid": "VARCHAR(128)",
+    "token_version": "INTEGER NOT NULL DEFAULT 0",
 }
 
 
@@ -56,12 +58,20 @@ def _upgrade_schema(sync_conn) -> None:
         return
 
     existing = {column["name"] for column in inspector.get_columns("users")}
-    for name, ddl_type in _PAYSTACK_COLUMNS.items():
+    for name, ddl_type in _USER_COLUMNS.items():
         if name not in existing:
             sync_conn.execute(
                 text(f'ALTER TABLE users ADD COLUMN "{name}" {ddl_type}')
             )
             existing.add(name)
+
+    if "firebase_uid" in existing:
+        sync_conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_firebase_uid "
+                "ON users (firebase_uid) WHERE firebase_uid IS NOT NULL"
+            )
+        )
 
     # Preserve identifiers from the old Stripe-named columns when present.
     if "stripe_customer_id" in existing:

@@ -2,38 +2,39 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ---------- Question banks (read-only) ----------
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // ---------- Question banks (trusted, read-only) ----------
     match /quizzes/{document} {
-      allow read: if request.auth != null;
+      allow read: if signedIn();
       allow write: if false;
     }
 
-    // ---------- Cached questions ----------
+    // Questions are only writable by trusted admin tooling. Client-side
+    // caching allowed users to poison the shared bank.
     match /questions/{questionId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null
-        && request.resource.data.categoryId is string
-        && request.resource.data.text is string
-        && request.resource.data.options is list
-        && request.resource.data.options.size() >= 2
-        && request.resource.data.options.size() <= 6
-        && request.resource.data.correctAnswer is number
-        && request.resource.data.correctAnswer >= 0
-        && request.resource.data.correctAnswer < request.resource.data.options.size()
-        && request.resource.data.difficulty in ['easy', 'medium', 'hard', 'master']
-        && request.resource.data.active == true;
-      allow update, delete: if false;
+      allow read: if signedIn();
+      allow write: if false;
     }
 
-    // ---------- User profiles ----------
+    // ---------- Private user profiles ----------
     match /users/{userId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth.uid == userId
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create: if signedIn()
+        && request.auth.uid == userId
         && request.resource.data.xp == 0
         && request.resource.data.unlockedLevel == 1
         && request.resource.data.currentStreak == 0
-        && request.resource.data.quizzesCompleted == 0;
-      allow update: if request.auth.uid == userId
+        && request.resource.data.quizzesCompleted == 0
+        && (!('isPremium' in request.resource.data) || request.resource.data.isPremium == false);
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        // Email is immutable after account creation.
+        && (!('email' in request.resource.data)
+            || !('email' in resource.data)
+            || request.resource.data.email == resource.data.email)
         // Type checks for critical gamification fields
         && request.resource.data.xp is number
         && request.resource.data.xp >= 0
@@ -61,17 +62,31 @@ service cloud.firestore {
             || request.resource.data.weekStart is string)
         && request.resource.data.achievements is map
         && request.resource.data.categoryStats is map
-        // Cosmetic premium marker mirrored from the backend subscription status
-        && (!('isPremium' in request.resource.data) || request.resource.data.isPremium is bool);
+        && (!('isPremium' in request.resource.data)
+            || request.resource.data.isPremium == resource.data.isPremium);
       allow delete: if false;
 
       // ---------- Notifications ----------
+      // Only the challenge creator may notify the assigned opponent, and only
+      // for a real challenge that names them. This stops inbox spam.
       match /notifications/{notifId} {
-        allow read: if request.auth.uid == userId;
-        allow create: if request.auth != null
-          && request.resource.data.type in ['challenge', 'challenge-created']
-          && request.resource.data.read == false;
-        allow update: if request.auth.uid == userId
+        allow read: if signedIn() && request.auth.uid == userId;
+        allow create: if signedIn()
+          && request.resource.data.fromUid == request.auth.uid
+          && request.resource.data.read == false
+          && request.resource.data.challengeCode is string
+          && exists(/databases/$(database)/documents/challenges/$(request.resource.data.challengeCode))
+          && (
+            (request.resource.data.type == 'challenge'
+              && get(/databases/$(database)/documents/challenges/$(request.resource.data.challengeCode)).data.creatorId == request.auth.uid
+              && get(/databases/$(database)/documents/challenges/$(request.resource.data.challengeCode)).data.opponentId == userId)
+            ||
+            (request.resource.data.type == 'challenge-created'
+              && get(/databases/$(database)/documents/challenges/$(request.resource.data.challengeCode)).data.creatorId == userId
+              && request.auth.uid == userId)
+          );
+        allow update: if signedIn()
+          && request.auth.uid == userId
           && request.resource.data.read == true
           && resource.data.read == false;
         allow delete: if false;
@@ -79,8 +94,9 @@ service cloud.firestore {
 
       // ---------- Category progress ----------
       match /categoryProgress/{categoryId} {
-        allow read: if request.auth.uid == userId;
-        allow create: if request.auth.uid == userId
+        allow read: if signedIn() && request.auth.uid == userId;
+        allow create: if signedIn()
+          && request.auth.uid == userId
           && request.resource.data.currentLevel == 1
           && request.resource.data.highestLevel == 1
           && request.resource.data.totalQuestions >= 0
@@ -97,49 +113,69 @@ service cloud.firestore {
           && request.resource.data.levelsUnlocked is map
           && request.resource.data.levelsUnlocked["1"] == true
           && request.resource.data.seenQuestionHashes is list;
-        allow update: if request.auth.uid == userId
-          // Level can only increase by at most 1, max 4
+        allow update: if signedIn()
+          && request.auth.uid == userId
           && request.resource.data.currentLevel >= resource.data.currentLevel
           && request.resource.data.currentLevel <= resource.data.currentLevel + 1
           && request.resource.data.currentLevel <= 4
-          // Highest level can only increase
           && request.resource.data.highestLevel >= resource.data.highestLevel
           && request.resource.data.highestLevel <= 4
-          // Total questions can only increase (quiz has 5-20 questions)
           && request.resource.data.totalQuestions >= resource.data.totalQuestions
           && request.resource.data.totalQuestions <= resource.data.totalQuestions + 20
-          // Correct answers can only increase
           && request.resource.data.correctAnswers >= resource.data.correctAnswers
           && request.resource.data.correctAnswers <= resource.data.correctAnswers + 20
           && request.resource.data.correctAnswers <= request.resource.data.totalQuestions
-          // Incorrect answers can only increase
           && request.resource.data.incorrectAnswers >= resource.data.incorrectAnswers
           && request.resource.data.incorrectAnswers <= resource.data.incorrectAnswers + 20
           && request.resource.data.incorrectAnswers <= request.resource.data.totalQuestions
-          // Total points can only increase (max 50pts * 20 questions = 1000 per quiz)
           && request.resource.data.totalPoints >= resource.data.totalPoints
           && request.resource.data.totalPoints <= resource.data.totalPoints + 1000
-          // Mastery percentage is bounded
           && request.resource.data.masteryPercentage >= 0
           && request.resource.data.masteryPercentage <= 100
-          // Quizzes completed can only increase by 0 or 1
           && request.resource.data.quizzesCompleted >= resource.data.quizzesCompleted
           && request.resource.data.quizzesCompleted <= resource.data.quizzesCompleted + 1
-          // Levels unlocked map can only grow
           && request.resource.data.levelsUnlocked is map
-          // Seen question hashes array (for avoiding repeats)
           && request.resource.data.seenQuestionHashes is list
           && request.resource.data.seenQuestionHashes.size() <= 600
-          // lastPlayedAt is always overwritten
           && request.resource.data.lastPlayedAt is timestamp;
         allow delete: if false;
       }
     }
 
+    // ---------- Public leaderboard profiles ----------
+    // Deliberately excludes email and private progress. This is the only
+    // profile data readable by other signed-in users.
+    match /publicProfiles/{userId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly([
+          'displayName', 'photoURL', 'xp', 'weeklyXp', 'isPremium',
+          'lastSeen', 'updatedAt'
+        ])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() > 0
+        && request.resource.data.displayName.size() <= 80
+        && (request.resource.data.photoURL == null
+            || request.resource.data.photoURL is string)
+        && request.resource.data.xp is number
+        && request.resource.data.xp >= 0
+        && request.resource.data.xp <= 1000000
+        && request.resource.data.weeklyXp is number
+        && request.resource.data.weeklyXp >= 0
+        && request.resource.data.weeklyXp <= 1000000
+        && request.resource.data.isPremium is bool
+        && (request.resource.data.lastSeen is timestamp
+            || request.resource.data.lastSeen is number)
+        && (request.resource.data.updatedAt is timestamp
+            || request.resource.data.updatedAt is number);
+      allow delete: if false;
+    }
+
     // ---------- Quiz attempts ----------
     match /quizAttempts/{attemptId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null
+      allow read: if signedIn() && resource.data.userId == request.auth.uid;
+      allow create: if signedIn()
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.score >= 0
         && request.resource.data.score <= 20
@@ -154,26 +190,44 @@ service cloud.firestore {
 
     // ---------- Daily challenge attempts ----------
     match /dailyChallengeAttempts/{attemptId} {
-      allow create: if request.auth != null
+      allow create: if signedIn()
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.score >= 0
         && request.resource.data.score <= 20
         && request.resource.data.total >= 5
         && request.resource.data.total <= 20
         && request.resource.data.score <= request.resource.data.total;
-      allow read: if request.auth != null;
+      allow read: if signedIn() && resource.data.userId == request.auth.uid;
       allow update, delete: if false;
     }
 
     // ---------- Friend challenges ----------
     match /challenges/{code} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null
+      allow read: if signedIn();
+      allow create: if signedIn()
         && request.auth.uid == request.resource.data.creatorId
-        && request.resource.data.status in ['open', 'waiting']
-        && request.resource.data.total >= 1
-        && request.resource.data.total <= 20;
-      allow update: if request.auth != null
+        && request.resource.data.code == code
+        && request.resource.data.keys().hasOnly([
+          'code', 'categoryId', 'categoryName', 'questions', 'total',
+          'status', 'creatorId', 'creatorName', 'opponentId', 'opponentName',
+          'creatorScore', 'creatorAccuracy', 'opponentScore', 'opponentAccuracy',
+          'createdAt', 'expiresAt'
+        ])
+        && request.resource.data.questions is list
+        && request.resource.data.questions.size() >= 1
+        && request.resource.data.questions.size() <= 20
+        && request.resource.data.total == request.resource.data.questions.size()
+        && (
+          (request.resource.data.opponentId == null && request.resource.data.status == 'open')
+          || (request.resource.data.opponentId != null && request.resource.data.status == 'waiting')
+        )
+        && request.resource.data.creatorScore == null
+        && request.resource.data.creatorAccuracy == null
+        && request.resource.data.opponentScore == null
+        && request.resource.data.opponentAccuracy == null
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.expiresAt is string;
+      allow update: if signedIn()
         && request.resource.data.code == resource.data.code
         && request.resource.data.creatorId == resource.data.creatorId
         && request.resource.data.categoryId == resource.data.categoryId
@@ -184,27 +238,37 @@ service cloud.firestore {
           (request.auth.uid == request.resource.data.opponentId
             && resource.data.status == 'open'
             && request.resource.data.status == 'active'
-            && resource.data.opponentId == null)
+            && resource.data.opponentId == null
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['opponentId', 'opponentName', 'status']))
           ||
           // Pre-assigned opponent joins a waiting challenge
           (request.auth.uid == request.resource.data.opponentId
             && resource.data.status == 'waiting'
             && request.resource.data.status == 'active'
-            && resource.data.opponentId == request.auth.uid)
+            && resource.data.opponentId == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['opponentId', 'opponentName', 'status']))
           ||
-          // Creator submits their score (once)
+          // Creator submits their own score (once)
           (request.auth.uid == resource.data.creatorId
+            && request.resource.data.creatorScore is number
             && request.resource.data.creatorScore >= 0
             && request.resource.data.creatorScore <= resource.data.total
             && (resource.data.creatorScore == null
-                || request.resource.data.creatorScore == resource.data.creatorScore))
+                || request.resource.data.creatorScore == resource.data.creatorScore)
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['creatorScore', 'creatorAccuracy', 'creatorTotal']))
           ||
-          // Opponent submits their score (once)
+          // Opponent submits their own score (once)
           (request.auth.uid == resource.data.opponentId
+            && request.resource.data.opponentScore is number
             && request.resource.data.opponentScore >= 0
             && request.resource.data.opponentScore <= resource.data.total
             && (resource.data.opponentScore == null
-                || request.resource.data.opponentScore == resource.data.opponentScore))
+                || request.resource.data.opponentScore == resource.data.opponentScore)
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['opponentScore', 'opponentAccuracy', 'opponentTotal']))
         );
       allow delete: if false;
     }

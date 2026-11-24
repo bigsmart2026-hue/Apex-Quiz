@@ -1,5 +1,6 @@
 """Application configuration using Pydantic Settings."""
 from functools import lru_cache
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,6 +29,11 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    JWT_ISSUER: str = "apex-quiz"
+    JWT_AUDIENCE: str = "apex-quiz-api"
+
+    # Firebase Admin token verification (ID tokens from the web client)
+    FIREBASE_PROJECT_ID: str = ""
 
     # Database
     DATABASE_URL: str = "sqlite+aiosqlite:///./apex_quiz.db"
@@ -40,6 +46,9 @@ class Settings(BaseSettings):
     
     # PDF Processing
     PDF_MAX_MB: int = 20
+    PDF_MAX_PAGES: int = 50
+    PDF_MAX_EXTRACTED_CHARS: int = 300_000
+    PDF_PROCESS_TIMEOUT_SECONDS: float = 50.0
     STRUCTURE_QUALITY_THRESHOLD: float = 0.6
     
     # Gemini AI
@@ -68,9 +77,9 @@ class Settings(BaseSettings):
     PAYSTACK_SECRET_KEY: str = ""
     PAYSTACK_PUBLIC_KEY: str = ""
     PAYSTACK_PLAN_CODE: str = ""
-    PAYSTACK_CURRENCY: str = "USD"
-    # Amount in the currency's smallest unit (e.g. 499 = $4.99).
-    PAYSTACK_AMOUNT: int = 499
+    PAYSTACK_CURRENCY: str = "NGN"
+    # Amount in the currency's smallest unit (e.g. 255000 = ₦2,550.00).
+    PAYSTACK_AMOUNT: int = 255000
     PAYSTACK_CALLBACK_URL: str = "http://localhost:5175/payment/callback"
 
     # Redis Cache
@@ -90,13 +99,35 @@ class Settings(BaseSettings):
     # Rate Limiting
     RATE_LIMIT_REQUESTS: int = 100
     RATE_LIMIT_WINDOW: int = 60
-    
+    RATE_LIMIT_AUTH_REQUESTS: int = 10
+    RATE_LIMIT_AI_REQUESTS: int = 20
+    TRUST_PROXY_HEADERS: bool = False
+
+    # Security headers
+    ENABLE_SECURITY_HEADERS: bool = True
+    HSTS_MAX_AGE: int = 31536000
+
     # Logging
     LOG_LEVEL: str = "INFO"
     
     @property
     def pdf_max_bytes(self) -> int:
         return self.PDF_MAX_MB * 1024 * 1024
+
+    @model_validator(mode="after")
+    def _validate_security_config(self) -> "Settings":
+        """Reject unsafe defaults in production instead of silently shipping them."""
+        if self.ENVIRONMENT.lower() in {"production", "prod"}:
+            if (
+                self.SECRET_KEY == "your-secret-key-change-in-production"
+                or len(self.SECRET_KEY) < 32
+            ):
+                raise ValueError(
+                    "SECRET_KEY must be a unique value of at least 32 characters in production"
+                )
+            if "*" in self.CORS_ORIGINS:
+                raise ValueError("Wildcard CORS origins are not allowed in production")
+        return self
 
 
 @lru_cache

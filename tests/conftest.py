@@ -1,4 +1,5 @@
 """Test configuration and fixtures."""
+import pytest
 import pytest_asyncio
 from typing import AsyncGenerator
 from httpx import AsyncClient, ASGITransport
@@ -27,6 +28,16 @@ async def close_test_db():
     async with test_engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.drop_all)
     await test_engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def disable_rate_limits(monkeypatch):
+    """Keep functional tests focused; rate-limit behavior is tested separately."""
+    import app.middleware.error_handling as middleware
+
+    monkeypatch.setattr(middleware.settings, "RATE_LIMIT_REQUESTS", 1_000_000)
+    monkeypatch.setattr(middleware.settings, "RATE_LIMIT_AUTH_REQUESTS", 1_000_000)
+    monkeypatch.setattr(middleware.settings, "RATE_LIMIT_AI_REQUESTS", 1_000_000)
 
 
 @pytest_asyncio.fixture(scope="session", autouse=True)
@@ -74,6 +85,8 @@ async def test_user(db_session: AsyncSession) -> User:
         existing.paystack_subscription_id = None
         existing.paystack_email_token = None
         existing.paystack_reference = None
+        existing.token_version = 0
+        existing.firebase_uid = None
         db_session.add(existing)
         await db_session.commit()
         await db_session.refresh(existing)
@@ -105,6 +118,7 @@ async def premium_user(db_session: AsyncSession) -> User:
         existing.paystack_subscription_id = None
         existing.paystack_email_token = None
         existing.paystack_reference = None
+        existing.token_version = 0
         db_session.add(existing)
         await db_session.commit()
         await db_session.refresh(existing)
@@ -130,6 +144,7 @@ async def auth_headers(test_user: User) -> dict:
         is_paid=test_user.is_paid,
         tier=test_user.tier.value,
         email=test_user.email,
+        token_version=test_user.token_version,
     )
     return {"Authorization": f"Bearer {tokens['access_token']}"}
 
@@ -142,5 +157,6 @@ async def premium_auth_headers(premium_user: User) -> dict:
         is_paid=premium_user.is_paid,
         tier=premium_user.tier.value,
         email=premium_user.email,
+        token_version=premium_user.token_version,
     )
     return {"Authorization": f"Bearer {tokens['access_token']}"}

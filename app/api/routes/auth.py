@@ -1,7 +1,9 @@
 """Authentication API routes."""
+import hashlib
 import json
+import secrets
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func
 from sqlmodel import select
@@ -31,10 +33,17 @@ from app.services.paystack import (
     verify_transaction,
     verify_webhook_signature,
 )
+from app.services.firebase_auth import (
+    FirebaseAuthError,
+    firebase_user_payload,
+    verify_firebase_id_token,
+)
 from app.services.subscription import (
     activate_premium,
     apply_paystack_subscription,
     attach_subscription,
+    claim_payment_reference,
+    claim_webhook_event,
     downgrade_to_free,
     fetch_active_subscription,
     reconcile_subscription,
@@ -62,6 +71,11 @@ class TokenResponse(BaseModel):
 class RefreshRequest(BaseModel):
     """Token refresh request."""
     refresh_token: str
+
+
+class FirebaseLoginRequest(BaseModel):
+    """Exchange a Firebase ID token for a backend session."""
+    id_token: str = Field(..., min_length=20, max_length=8192)
 
 
 class UpgradeRequest(BaseModel):
@@ -122,6 +136,7 @@ async def register(
         is_paid=user.is_paid,
         tier=user.tier.value,
         email=user.email,
+        token_version=user.token_version,
     )
 
     return SuccessResponse(
@@ -181,6 +196,7 @@ async def login(
         is_paid=user.is_paid,
         tier=user.tier.value,
         email=user.email,
+        token_version=user.token_version,
     )
 
     return SuccessResponse(
@@ -195,6 +211,119 @@ async def login(
             }
         ),
         message="Login successful"
+    )
+
+
+@router.post("/firebase", response_model=SuccessResponse[TokenResponse])
+async def firebase_login(
+    request: FirebaseLoginRequest,
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Exchange a verified Firebase ID token for a backend session.
+
+    The local account is linked by Firebase UID (never by a client-supplied
+    email alone). A matching unlinked email account is adopted only after the
+    Firebase token proves ownership of that verified email.
+    """
+    try:
+        claims = await verify_firebase_id_token(request.id_token)
+    except FirebaseAuthError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=ErrorDetail(
+                code=ErrorCode.INVALID_TOKEN,
+                message=exc.message,
+                recoverable=exc.status_code < 500,
+                suggestions=["Sign in again"] if exc.status_code < 500 else [],
+            ).model_dump(),
+        ) from exc
+
+    payload = firebase_user_payload(claims)
+    firebase_uid = str(payload["firebase_uid"])
+    email = str(payload["email"])
+    full_name = payload["full_name"]
+    if not email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=ErrorDetail(
+                code=ErrorCode.INVALID_REQUEST,
+                message="Firebase account must have a verified email address",
+                recoverable=False,
+            ).model_dump(),
+        )
+
+    result = await session.execute(
+        select(User).where(User.firebase_uid == firebase_uid)
+    )
+    user = result.scalars().first()
+
+    if user is None:
+        result = await session.execute(
+            select(User).where(func.lower(User.email) == email)
+        )
+        user = result.scalars().first()
+        if user is not None and user.firebase_uid and user.firebase_uid != firebase_uid:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=ErrorDetail(
+                    code=ErrorCode.INVALID_REQUEST,
+                    message="This email is already linked to another Firebase account",
+                    recoverable=False,
+                ).model_dump(),
+            )
+        if user is not None:
+            user.firebase_uid = firebase_uid
+            user.is_verified = True
+            if not user.full_name and full_name:
+                user.full_name = full_name
+        else:
+            user = User(
+                email=email,
+                hashed_password=hash_password(secrets.token_urlsafe(32)),
+                full_name=full_name,
+                firebase_uid=firebase_uid,
+                is_verified=True,
+                tier=SubscriptionTier.FREE,
+                is_paid=False,
+            )
+            session.add(user)
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=ErrorDetail(
+                code=ErrorCode.INSUFFICIENT_PERMISSIONS,
+                message="Account is deactivated",
+                recoverable=False,
+            ).model_dump(),
+        )
+
+    from datetime import datetime, timezone
+
+    user.last_login = datetime.now(timezone.utc)
+    session.add(user)
+    await session.commit()
+    await session.refresh(user)
+
+    tokens = create_token_pair(
+        user_id=str(user.id),
+        is_paid=user.is_paid,
+        tier=user.tier.value,
+        email=user.email,
+        token_version=user.token_version,
+    )
+    return SuccessResponse(
+        data=TokenResponse(
+            **tokens,
+            user={
+                "id": str(user.id),
+                "email": user.email,
+                "full_name": user.full_name,
+                "tier": user.tier.value,
+                "is_paid": user.is_paid,
+            },
+        ),
+        message="Firebase login successful",
     )
 
 
@@ -246,12 +375,23 @@ async def refresh_token(
                 suggestions=["Please log in again"]
             ).model_dump(),
         )
+    if int(payload.token_version) != int(user.token_version or 0):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=ErrorDetail(
+                code=ErrorCode.INVALID_TOKEN,
+                message="Token has been revoked",
+                recoverable=True,
+                suggestions=["Please log in again"]
+            ).model_dump(),
+        )
     
     tokens = create_token_pair(
         user_id=str(user.id),
         is_paid=user.is_paid,
         tier=user.tier.value,
         email=user.email,
+        token_version=user.token_version,
     )
 
     return SuccessResponse(
@@ -300,8 +440,14 @@ async def get_subscription_status(
 
 
 @router.post("/logout", response_model=SuccessResponse)
-async def logout(response: Response):
-    """Logout (client should discard tokens)."""
+async def logout(
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Revoke every backend token issued to this account."""
+    user.token_version = int(user.token_version or 0) + 1
+    session.add(user)
+    await session.commit()
     return SuccessResponse(message="Logged out successfully")
 
 
@@ -469,7 +615,29 @@ async def verify_upgrade(
     if currency and currency != expected_currency:
         raise _payment_error("Payment currency does not match the plan currency", status_code=status.HTTP_400_BAD_REQUEST)
 
-    activate_premium(user, reference=reference, data=data)
+    transaction_reference = str(data.get("reference") or reference)
+    claimed, existing = await claim_payment_reference(
+        session,
+        reference=transaction_reference,
+        user_id=user.id,
+        data=data,
+    )
+    if not claimed:
+        if existing is not None and existing.user_id != user.id:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=ErrorDetail(
+                    code=ErrorCode.INVALID_REQUEST,
+                    message="This payment reference has already been used",
+                    recoverable=False,
+                ).model_dump(),
+            )
+        return SuccessResponse(
+            data=_subscription_status_payload(user),
+            message="Payment was already processed",
+        )
+
+    activate_premium(user, reference=transaction_reference, data=data)
 
     # Store subscription identifiers now so cancellation works even without a
     # webhook endpoint.
@@ -510,8 +678,16 @@ async def paystack_webhook(
     except ValueError:
         return {"status": "ignored"}
 
-    event_type = event.get("event")
+    event_type = str(event.get("event") or "")
     data = event.get("data") or {}
+    event_key = hashlib.sha256(raw_body).hexdigest()
+
+    if not await claim_webhook_event(
+        session,
+        event_key=event_key,
+        event_type=event_type,
+    ):
+        return {"status": "already_processed"}
 
     async def _find_user() -> Optional[User]:
         metadata = parse_metadata(data.get("metadata"))
@@ -549,7 +725,18 @@ async def paystack_webhook(
         return {"status": "ignored"}
 
     if event_type == "charge.success":
-        activate_premium(user, reference=data.get("reference"), data=data)
+        transaction_reference = str(data.get("reference") or "")
+        claimed, existing = await claim_payment_reference(
+            session,
+            reference=transaction_reference,
+            user_id=user.id,
+            data=data,
+        )
+        if not claimed:
+            if existing is not None and existing.user_id != user.id:
+                return {"status": "ignored"}
+            return {"status": "already_processed"}
+        activate_premium(user, reference=transaction_reference, data=data)
         await attach_subscription(user)
     elif event_type == "subscription.create":
         apply_paystack_subscription(user, data)

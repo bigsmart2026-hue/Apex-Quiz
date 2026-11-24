@@ -24,6 +24,14 @@ class User(SQLModel, table=True):
     email: str = Field(sa_column=Column(String(255), unique=True, nullable=False, index=True))
     hashed_password: str = Field(sa_column=Column(String(255), nullable=False))
     full_name: Optional[str] = Field(default=None, sa_column=Column(String(255)))
+    firebase_uid: Optional[str] = Field(
+        default=None,
+        sa_column=Column(String(128), unique=True, index=True, nullable=True),
+    )
+    token_version: int = Field(
+        default=0,
+        sa_column=Column(Integer, nullable=False, default=0),
+    )
 
     # Subscription
     tier: SubscriptionTier = Field(
@@ -100,6 +108,32 @@ class PDFDocument(SQLModel, table=True):
     expires_at: datetime = Field(sa_column=Column(DateTime, nullable=False, index=True))
     access_count: int = Field(default=0)
     last_accessed: datetime = Field(default_factory=_utcnow)
+
+
+class PaymentTransaction(SQLModel, table=True):
+    """Verified payment reference (unique to prevent replay across accounts)."""
+
+    __tablename__ = "payment_transactions"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    reference: str = Field(sa_column=Column(String(255), unique=True, nullable=False, index=True))
+    user_id: uuid.UUID = Field(foreign_key="users.id", index=True)
+    provider: str = Field(default="paystack", sa_column=Column(String(32), nullable=False))
+    amount: int = Field(default=0, sa_column=Column(Integer, nullable=False, default=0))
+    currency: str = Field(default="", sa_column=Column(String(16), nullable=False, default=""))
+    status: str = Field(default="success", sa_column=Column(String(32), nullable=False))
+    created_at: datetime = Field(default_factory=_utcnow, sa_column=Column(DateTime, nullable=False))
+
+
+class PaystackWebhookEvent(SQLModel, table=True):
+    """Processed webhook event id, so retries cannot re-apply side effects."""
+
+    __tablename__ = "paystack_webhook_events"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    event_key: str = Field(sa_column=Column(String(255), unique=True, nullable=False, index=True))
+    event_type: str = Field(default="", sa_column=Column(String(64), nullable=False, default=""))
+    processed_at: datetime = Field(default_factory=_utcnow, sa_column=Column(DateTime, nullable=False))
 
 
 class StudySet(SQLModel, table=True):

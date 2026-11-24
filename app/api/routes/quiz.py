@@ -1,4 +1,5 @@
 """Quiz generation API routes."""
+import asyncio
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -22,6 +23,12 @@ from app.schemas.quiz import (
 from app.schemas.common import ErrorCode, ErrorDetail, SuccessResponse
 from app.services.pdf_processor import pdf_processor
 from app.services.cache import pdf_cache
+from app.services.usage import (
+    QuotaExceededError,
+    consume_quota,
+    ensure_quota_available,
+)
+from app.api.upload_utils import read_upload_limited
 from app.graphs.nodes import normalize_playable_question
 from app.graphs.workflow import quiz_generation_graph
 from app.graphs.state import QuizGenerationState
@@ -30,6 +37,21 @@ from app.config.settings import get_settings
 
 settings = get_settings()
 router = APIRouter(prefix="/quiz", tags=["quiz"])
+
+
+def _quota_error(exc: QuotaExceededError) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=ErrorDetail(
+            code=ErrorCode.TIER_LIMIT_EXCEEDED,
+            message=(
+                f"Monthly generation limit reached "
+                f"({exc.used}/{exc.limit} used)."
+            ),
+            recoverable=True,
+            suggestions=["Upgrade to premium or try again next month"],
+        ).model_dump(),
+    )
 
 
 def _playable_questions(questions, warnings):
@@ -72,8 +94,15 @@ async def generate_quiz_from_pdf(
             ).model_dump(),
         )
     
-    # Read file
-    file_bytes = await file.read()
+    try:
+        ensure_quota_available(user, question_count, question_limit)
+    except QuotaExceededError as exc:
+        raise _quota_error(exc) from exc
+
+    # Read file with a hard cap before any parsing happens.
+    file_bytes = await read_upload_limited(
+        file, settings.pdf_max_bytes, field_name="PDF"
+    )
     
     # Check cache
     cached_content = await pdf_cache.get_structured_content(file_bytes)
@@ -84,7 +113,20 @@ async def generate_quiz_from_pdf(
     else:
         # Process PDF
         try:
-            structured_content = await pdf_processor.process(file_bytes, file.filename)
+            structured_content = await asyncio.wait_for(
+                pdf_processor.process(file_bytes, file.filename),
+                timeout=settings.PDF_PROCESS_TIMEOUT_SECONDS,
+            )
+        except TimeoutError as e:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=ErrorDetail(
+                    code=ErrorCode.EXTRACTION_FAILED,
+                    message="PDF processing took too long",
+                    recoverable=True,
+                    suggestions=["Try a smaller PDF or paste the text instead"],
+                ).model_dump(),
+            ) from e
         except ValueError as e:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -192,10 +234,12 @@ async def generate_quiz_from_pdf(
             ).model_dump(),
         )
     
-    # Update user usage
-    user.questions_generated_this_month += len(final_questions)
-    session.add(user)
-    
+    # Reserve usage atomically so concurrent requests cannot exceed the cap.
+    try:
+        await consume_quota(session, user, len(final_questions), question_limit)
+    except QuotaExceededError as exc:
+        raise _quota_error(exc) from exc
+
     # Save quiz to database
     quiz = Quiz(
         id=uuid.UUID(quiz_id),
@@ -250,6 +294,11 @@ async def generate_quiz_from_text(
             ).model_dump(),
         )
     
+    try:
+        ensure_quota_available(user, request.question_count, question_limit)
+    except QuotaExceededError as exc:
+        raise _quota_error(exc) from exc
+
     # Create structured content from text
     from app.schemas.pdf_structure import StructuredContent, QuestionBlock, DocumentMetadata, ExtractionMethod, QuestionType
     
@@ -321,10 +370,11 @@ async def generate_quiz_from_text(
             ).model_dump(),
         )
     
-    # Update user usage
-    user.questions_generated_this_month += len(final_questions)
-    session.add(user)
-    
+    try:
+        await consume_quota(session, user, len(final_questions), question_limit)
+    except QuotaExceededError as exc:
+        raise _quota_error(exc) from exc
+
     # Save quiz
     quiz = Quiz(
         id=uuid.UUID(quiz_id),

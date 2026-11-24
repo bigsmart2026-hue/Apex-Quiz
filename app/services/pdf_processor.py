@@ -40,6 +40,8 @@ class PDFProcessor:
     
     def __init__(self):
         self.max_file_size = settings.pdf_max_bytes
+        self.max_pages = max(1, settings.PDF_MAX_PAGES)
+        self.max_text_chars = max(1000, settings.PDF_MAX_EXTRACTED_CHARS)
         self.quality_threshold = settings.STRUCTURE_QUALITY_THRESHOLD
     
     async def process(self, file_bytes: bytes, filename: str) -> StructuredContent:
@@ -83,10 +85,19 @@ class PDFProcessor:
         # Quick corruption check using PyMuPDF (faster than pdfplumber)
         try:
             doc = fitz.open(stream=file_bytes, filetype="pdf")
+            if doc.needs_pass:
+                doc.close()
+                raise ValueError("Password-protected PDFs are not supported")
             page_count = len(doc)
             doc.close()
             if page_count == 0:
                 raise ValueError("PDF has no pages")
+            if page_count > self.max_pages:
+                raise ValueError(
+                    f"PDF has too many pages ({page_count}, max {self.max_pages})"
+                )
+        except ValueError:
+            raise
         except Exception as e:
             raise ValueError(f"Corrupted or invalid PDF: {str(e)}")
     
@@ -129,9 +140,9 @@ class PDFProcessor:
         
         if best:
             return RawExtraction(
-                text=best.text,
-                tables=best.tables,
-                images=best.images,
+                text=best.text[: self.max_text_chars],
+                tables=best.tables[:500],
+                images=best.images[:500],
                 method=best.method,
                 page_count=best.page_count,
             )
@@ -142,7 +153,9 @@ class PDFProcessor:
     def _extract_pdfminer_sync(self, file_bytes: bytes) -> ExtractionResult:
         """Synchronous pdfminer extraction for thread pool."""
         try:
-            text = pdfminer_extract_text(io.BytesIO(file_bytes))
+            text = pdfminer_extract_text(
+                io.BytesIO(file_bytes), maxpages=self.max_pages
+            )
             
             # Estimate page count
             doc = fitz.open(stream=file_bytes, filetype="pdf")
@@ -171,11 +184,9 @@ class PDFProcessor:
             tables = []
             images = []
             
-            MAX_PAGES = 30  # Limit pages for speed
-            
             with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
                 total_page_count = len(pdf.pages)
-                pages_to_process = min(total_page_count, MAX_PAGES)
+                pages_to_process = min(total_page_count, self.max_pages)
                 
                 for i in range(pages_to_process):
                     page = pdf.pages[i]
@@ -275,7 +286,7 @@ class PDFProcessor:
             
             all_images = []
             
-            for i in range(min(page_count, 8)):  # Limit to 8 pages for vision (was 20)
+            for i in range(min(page_count, self.max_pages, 8)):
                 page = doc[i]
                 pix = page.get_pixmap(matrix=fitz.Matrix(2, 2))  # 2x zoom
                 img_bytes = pix.tobytes("png")

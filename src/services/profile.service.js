@@ -2,7 +2,12 @@ import {
   doc, getDoc, runTransaction, setDoc, updateDoc, serverTimestamp, collection,
 } from 'firebase/firestore';
 import { db } from './firebase.config';
-import { USERS_COLLECTION, ATTEMPTS_COLLECTION, DAILY_ATTEMPTS_COLLECTION } from '../utils/constants';
+import {
+  USERS_COLLECTION,
+  PUBLIC_PROFILES_COLLECTION,
+  ATTEMPTS_COLLECTION,
+  DAILY_ATTEMPTS_COLLECTION,
+} from '../utils/constants';
 import { toDateKey, isYesterday, getWeekStartKey, weekChanged } from '../utils/dates';
 import {
   DEFAULT_PROFILE, computeQuizXp, getLevel, getLevelName, getAccuracy,
@@ -47,6 +52,21 @@ function writeLocalAttempts(attempts) {
     // ignore
   }
 }
+
+/**
+ * Public leaderboard data never includes email or private progress fields.
+ * XP remains a client-written value today, so the backend subscription tier
+ * stays the source of truth for premium access.
+ */
+const publicProfileFields = (profile) => ({
+  displayName: profile.displayName ?? 'User',
+  photoURL: profile.photoURL ?? null,
+  xp: Number(profile.xp) || 0,
+  weeklyXp: Number(profile.weeklyXp) || 0,
+  isPremium: profile.isPremium === true,
+  lastSeen: serverTimestamp(),
+  updatedAt: serverTimestamp(),
+});
 
 function applyQuizToProfile(profile, user, category, params) {
   const { score, total, avgAnswerSec, isDaily = false, isChallenge = false, wonChallenge = false } = params;
@@ -142,8 +162,12 @@ export const updateLastSeen = (uid) => {
     writeLocalProfile({ ...profile, lastSeen: Date.now() });
     return Promise.resolve();
   }
-  const ref = doc(db, USERS_COLLECTION, uid);
-  return setDoc(ref, { lastSeen: serverTimestamp() }, { merge: true }).catch(() => {});
+  const userRef = doc(db, USERS_COLLECTION, uid);
+  const publicRef = doc(db, PUBLIC_PROFILES_COLLECTION, uid);
+  return Promise.all([
+    setDoc(userRef, { lastSeen: serverTimestamp() }, { merge: true }).catch(() => {}),
+    setDoc(publicRef, { lastSeen: serverTimestamp() }, { merge: true }).catch(() => {}),
+  ]);
 };
 
 /**
@@ -154,9 +178,13 @@ export const updateLastSeen = (uid) => {
 export const syncPremiumStatus = async (uid, isPremium) => {
   if (!db || !uid) return;
   try {
-    await updateDoc(doc(db, USERS_COLLECTION, uid), { isPremium: Boolean(isPremium) });
+    await setDoc(
+      doc(db, PUBLIC_PROFILES_COLLECTION, uid),
+      { isPremium: Boolean(isPremium), updatedAt: serverTimestamp() },
+      { merge: true }
+    );
   } catch {
-    // Profile may not exist yet; the next app load will retry.
+    // Public profile may not exist yet; getOrCreateProfile creates it.
   }
 };
 
@@ -175,6 +203,7 @@ export const getOrCreateProfile = async (user) => {
   }
 
   const ref = doc(db, USERS_COLLECTION, user.uid);
+  const publicRef = doc(db, PUBLIC_PROFILES_COLLECTION, user.uid);
   const snap = await getDoc(ref);
 
   if (snap.exists()) {
@@ -198,6 +227,7 @@ export const getOrCreateProfile = async (user) => {
       await updateDoc(ref, patch);
     }
 
+    await setDoc(publicRef, publicProfileFields(merged), { merge: true });
     updateLastSeen(user.uid);
     return merged;
   }
@@ -210,6 +240,7 @@ export const getOrCreateProfile = async (user) => {
     createdAt: serverTimestamp(),
   };
   await setDoc(ref, fresh);
+  await setDoc(publicRef, publicProfileFields(fresh), { merge: true });
   updateLastSeen(user.uid);
   return fresh;
 };
@@ -248,6 +279,7 @@ export async function recordQuizCompletion(user, category, params) {
   const attemptId = `${user.uid}_${isDaily ? 'daily' : category.id}_${todayKey}`;
   const userRef = doc(db, USERS_COLLECTION, user.uid);
   const attemptRef = doc(collection(db, ATTEMPTS_COLLECTION), attemptId);
+  const publicRef = doc(db, PUBLIC_PROFILES_COLLECTION, user.uid);
   const dailyRef = isDaily
     ? doc(collection(db, DAILY_ATTEMPTS_COLLECTION), `${user.uid}_${todayKey}`)
     : null;
@@ -266,9 +298,11 @@ export async function recordQuizCompletion(user, category, params) {
     }
 
     const userSnap = await tx.get(userRef);
+    const publicSnap = await tx.get(publicRef);
     const profile = userSnap.exists()
       ? { ...DEFAULT_PROFILE, ...userSnap.data() }
       : { ...DEFAULT_PROFILE, displayName: user.displayName };
+    const publicProfile = publicSnap.exists() ? publicSnap.data() : {};
 
     console.log('[recordQuizCompletion] profile:', JSON.stringify(profile));
 
@@ -361,6 +395,16 @@ export async function recordQuizCompletion(user, category, params) {
       weekStart,
       achievements,
       categoryStats,
+      updatedAt: serverTimestamp(),
+    }, { merge: true });
+
+    tx.set(publicRef, {
+      displayName: user.displayName,
+      photoURL: profile.photoURL ?? null,
+      xp: newXp,
+      weeklyXp,
+      isPremium: publicProfile.isPremium === true,
+      lastSeen: serverTimestamp(),
       updatedAt: serverTimestamp(),
     }, { merge: true });
 

@@ -50,6 +50,8 @@ async def get_current_user_optional(
 
     if not user or not user.is_active:
         return None
+    if int(payload.token_version) != int(user.token_version or 0):
+        return None
 
     if subscription_is_expired(user):
         await refresh_expired_subscription(user, session)
@@ -111,6 +113,18 @@ async def get_current_user(
                 message="Account is deactivated",
                 recoverable=False
             ).model_dump(),
+        )
+
+    if int(payload.token_version) != int(user.token_version or 0):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=ErrorDetail(
+                code=ErrorCode.INVALID_TOKEN,
+                message="Token has been revoked",
+                recoverable=True,
+                suggestions=["Please log in again"]
+            ).model_dump(),
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
     if subscription_is_expired(user):

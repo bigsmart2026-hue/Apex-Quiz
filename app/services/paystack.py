@@ -16,6 +16,11 @@ from app.config.settings import get_settings
 
 PAYSTACK_BASE_URL = "https://api.paystack.co"
 
+# Paystack caps /bank at 100 records per page. Cursor pages are followed until
+# the list is exhausted so callers never silently see only the first page.
+BANK_PAGE_SIZE = 100
+BANK_MAX_PAGES = 25
+
 
 class PaystackError(Exception):
     """Raised when Paystack rejects a request or cannot be reached."""
@@ -99,6 +104,61 @@ async def list_subscriptions(customer: str) -> list[dict[str, Any]]:
     )
     data = result.get("data") or []
     return data if isinstance(data, list) else []
+
+
+async def list_banks(
+    *,
+    country: str = "nigeria",
+    currency: Optional[str] = None,
+    bank_type: Optional[str] = None,
+    pay_with_bank_transfer: Optional[bool] = None,
+    pay_with_bank: Optional[bool] = None,
+    enabled_for_verification: Optional[bool] = None,
+    gateway: Optional[str] = None,
+    per_page: int = BANK_PAGE_SIZE,
+    fetch_all: bool = True,
+) -> list[dict[str, Any]]:
+    """Fetch every bank Paystack supports for the given filters.
+
+    The SDK's ``Verification.fetch_banks`` rejects ``type``/``currency`` and
+    returns a single page, so callers only see a few commercial banks. We call
+    the REST endpoint directly, forward the real query parameters, and follow
+    ``meta.next`` cursor pagination until the full list is collected.
+    """
+    settings = get_settings()
+    params: dict[str, Any] = {
+        "country": country,
+        "currency": (currency or settings.PAYSTACK_CURRENCY).upper(),
+        "perPage": max(1, min(per_page, BANK_PAGE_SIZE)),
+    }
+    if bank_type:
+        params["type"] = bank_type
+    if pay_with_bank_transfer is not None:
+        params["pay_with_bank_transfer"] = pay_with_bank_transfer
+    if pay_with_bank is not None:
+        params["pay_with_bank"] = pay_with_bank
+    if enabled_for_verification is not None:
+        params["enabled_for_verification"] = enabled_for_verification
+    if gateway:
+        params["gateway"] = gateway
+    if fetch_all:
+        params["use_cursor"] = True
+
+    banks: list[dict[str, Any]] = []
+    pages = 0
+    while True:
+        result = await _request("GET", "/bank", params=params)
+        page = result.get("data") or []
+        if isinstance(page, list):
+            banks.extend(page)
+        pages += 1
+
+        next_cursor = (result.get("meta") or {}).get("next")
+        if not fetch_all or not next_cursor or pages >= BANK_MAX_PAGES:
+            break
+        params["next"] = next_cursor
+
+    return banks
 
 
 async def disable_subscription(code: str, email_token: str) -> dict[str, Any]:

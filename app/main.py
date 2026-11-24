@@ -13,6 +13,7 @@ from app.middleware import (
     LoggingMiddleware,
     RateLimitMiddleware,
     ErrorHandlingMiddleware,
+    SecurityHeadersMiddleware,
 )
 from app.models.session import init_db, close_db
 from app.services.cache import close_cache
@@ -65,11 +66,12 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
     )
     
     # Custom middleware (order matters - outer to inner)
+    app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(ErrorHandlingMiddleware)
     app.add_middleware(RateLimitMiddleware)
     app.add_middleware(LoggingMiddleware)

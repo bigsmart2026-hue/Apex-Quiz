@@ -8,10 +8,7 @@ import { getDifficultyForLevel } from '../../config/levels';
 import { fetchOpenTdbQuestions } from '../trivia/openTriviaService';
 import { fetchQuizApiQuestions } from '../trivia/quizApiService';
 import { fetchTriviaApiQuestions } from '../trivia/triviaApiService';
-import {
-  fetchFirestoreQuestions,
-  saveQuestionsToFirestore,
-} from '../trivia/firestoreQuestionService';
+import { fetchFirestoreQuestions } from '../trivia/firestoreQuestionService';
 import { loadLocalBankQuestions } from './localBankService';
 import { validateQuestion } from '../../utils/questionValidator';
 import { shuffleArray, shuffleQuestionOptions } from '../../utils/shuffleArray';
@@ -137,12 +134,6 @@ export async function getQuizQuestions({ categoryId, userLevel = 1, amount = 10,
           return true;
         });
         questions = [...questions, ...fresh];
-
-        // Cache API questions in Firestore in background
-        if (fresh.length > 0) {
-          const toCache = fresh.map((q) => ({ ...q, category: categoryId }));
-          saveQuestionsToFirestore(toCache).catch(() => {});
-        }
       } catch {
         // This API failed, try the next one
       }

@@ -1,10 +1,9 @@
-/**
+﻿/**
  * Local question bank service.
  * Loads questions from the hardcoded questionBank.js for Firestore-only categories.
- * Tags them with difficulty levels and saves to Firestore for caching.
+ * Tags them with difficulty levels for selection.
  */
 import { questionBank } from '../../utils/questionBank';
-import { saveQuestionsToFirestore, fetchFirestoreQuestions } from '../trivia/firestoreQuestionService';
 
 const CATEGORY_MAP = {
   relationships: 'relationships',
@@ -46,28 +45,4 @@ export async function loadLocalBankQuestions(categoryId, difficulty, amount) {
     sourceId: q.id || `local_${i}`,
     explanation: '',
   }));
-}
-
-export async function seedLocalQuestionsToFirestore(categoryId) {
-  const bankKey = CATEGORY_MAP[categoryId];
-  const bank = questionBank[bankKey];
-  if (!bank?.length) return 0;
-
-  const existing = await fetchFirestoreQuestions({ categoryId, difficulty: null, amount: 100 });
-  if (existing.length >= bank.length) return 0;
-
-  const tagged = tagQuestionDifficulty(bank);
-  const questions = tagged.map((q) => ({
-    id: q.id,
-    text: q.text,
-    options: q.options,
-    correctAnswer: q.correctAnswer,
-    difficulty: q.difficulty,
-    category: categoryId,
-    source: 'local',
-    sourceId: q.id || '',
-    explanation: '',
-  }));
-
-  return saveQuestionsToFirestore(questions);
 }

@@ -7,10 +7,17 @@ subscription reaches its expiry date.
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import select
 
 from app.config.settings import get_settings
-from app.models.database import SubscriptionTier, User
+from app.models.database import (
+    PaystackWebhookEvent,
+    PaymentTransaction,
+    SubscriptionTier,
+    User,
+)
 from app.services.paystack import (
     PaystackError,
     list_subscriptions,
@@ -79,7 +86,19 @@ def transaction_matches_plan(data: dict) -> bool:
 
 
 def activate_premium(user: User, *, reference: Optional[str], data: dict) -> None:
-    """Mark a user as premium from a verified Paystack transaction."""
+    """Mark a user as premium from a verified Paystack transaction.
+
+    Callers must first claim the payment reference. This guard also makes an
+    accidental duplicate call harmless instead of extending premium again.
+    """
+    if (
+        reference
+        and user.is_paid
+        and user.paystack_reference == reference
+        and not subscription_is_expired(user)
+    ):
+        return
+
     plan = data.get("plan")
     if not isinstance(plan, dict):
         plan = {}
@@ -164,6 +183,76 @@ async def _commit(session: AsyncSession, user: User) -> None:
     await session.refresh(user)
 
 
+async def claim_payment_reference(
+    session: AsyncSession,
+    *,
+    reference: Optional[str],
+    user_id,
+    data: dict,
+) -> tuple[bool, Optional[PaymentTransaction]]:
+    """Reserve a Paystack reference exactly once across all accounts.
+
+    Returns ``(claimed, existing_transaction)``. A reference already claimed by
+    another account is never applied, which prevents replay/cross-account
+    premium activation.
+    """
+    if not reference:
+        return False, None
+
+    existing_result = await session.execute(
+        select(PaymentTransaction).where(PaymentTransaction.reference == reference)
+    )
+    existing = existing_result.scalars().first()
+    if existing is not None:
+        return False, existing
+
+    transaction = PaymentTransaction(
+        reference=reference,
+        user_id=user_id,
+        provider="paystack",
+        amount=int(data.get("amount") or 0),
+        currency=str(data.get("currency") or "").upper(),
+        status=str(data.get("status") or "success"),
+    )
+    try:
+        async with session.begin_nested():
+            session.add(transaction)
+            await session.flush()
+    except IntegrityError:
+        result = await session.execute(
+            select(PaymentTransaction).where(PaymentTransaction.reference == reference)
+        )
+        return False, result.scalars().first()
+
+    return True, transaction
+
+
+async def claim_webhook_event(
+    session: AsyncSession,
+    *,
+    event_key: str,
+    event_type: str,
+) -> bool:
+    """Return True only the first time a webhook event id is processed."""
+    if not event_key:
+        return True
+
+    existing_result = await session.execute(
+        select(PaystackWebhookEvent).where(PaystackWebhookEvent.event_key == event_key)
+    )
+    if existing_result.scalars().first() is not None:
+        return False
+
+    event = PaystackWebhookEvent(event_key=event_key, event_type=event_type)
+    try:
+        async with session.begin_nested():
+            session.add(event)
+            await session.flush()
+    except IntegrityError:
+        return False
+    return True
+
+
 async def refresh_expired_subscription(user: User, session: AsyncSession) -> bool:
     """Re-check an expired subscription with Paystack and update the user.
 
@@ -214,7 +303,19 @@ async def reconcile_subscription(user: User, session: AsyncSession) -> bool:
                 return False
             if not transaction_matches_plan(data):
                 return False
-            activate_premium(user, reference=user.paystack_reference, data=data)
+            transaction_reference = str(data.get("reference") or user.paystack_reference)
+            claimed, existing = await claim_payment_reference(
+                session,
+                reference=transaction_reference,
+                user_id=user.id,
+                data=data,
+            )
+            if not claimed:
+                if existing is not None and existing.user_id != user.id:
+                    user.paystack_reference = None
+                    await _commit(session, user)
+                return False
+            activate_premium(user, reference=transaction_reference, data=data)
             await attach_subscription(user)
             await _commit(session, user)
             return True

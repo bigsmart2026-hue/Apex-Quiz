@@ -1,6 +1,7 @@
 export const QUIZ_COLLECTION = 'quizzes';
 export const RESULTS_COLLECTION = 'results';
 export const USERS_COLLECTION = 'users';
+export const PUBLIC_PROFILES_COLLECTION = 'publicProfiles';
 export const ATTEMPTS_COLLECTION = 'quizAttempts';
 export const DAILY_ATTEMPTS_COLLECTION = 'dailyChallengeAttempts';
 export const CHALLENGES_COLLECTION = 'challenges';

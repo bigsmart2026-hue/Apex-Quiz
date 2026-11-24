@@ -4,6 +4,7 @@ Generation is grounded, validated, and persisted per user. The heavy lifting
 lives in ``app.services.study_aid_service``; these endpoints handle auth, tier
 limits, PDF ingestion, and storage.
 """
+import asyncio
 import uuid
 from typing import Optional
 
@@ -26,6 +27,13 @@ from app.services.study_aid_service import (
     compute_request_hash,
     study_aid_service,
 )
+from app.services.usage import (
+    QuotaExceededError,
+    consume_quota,
+    ensure_quota_available,
+)
+from app.api.upload_utils import read_upload_limited
+from app.config.settings import get_settings
 
 
 router = APIRouter(prefix="/study-aids", tags=["study-aids"])
@@ -77,9 +85,12 @@ async def _persist_study_set(
     user: User,
     result: StudyAidResult,
     source_hash: str,
+    question_limit: int,
     source_filename: Optional[str] = None,
 ) -> StudySet:
     """Store a generated study set and return the persisted row."""
+    await consume_quota(session, user, result.payload.total_items, question_limit)
+
     study_set = StudySet(
         id=uuid.uuid4(),
         user_id=user.id,
@@ -95,10 +106,6 @@ async def _persist_study_set(
         warnings=result.warnings,
     )
     session.add(study_set)
-
-    # Keep monthly usage in sync with the quiz generation endpoints.
-    user.questions_generated_this_month += len(result.payload.quiz_questions)
-    session.add(user)
 
     await session.commit()
     await session.refresh(study_set)
@@ -131,6 +138,21 @@ def _generation_error(message: str) -> HTTPException:
             message=message,
             recoverable=True,
             suggestions=["Check the Gemini API key and quota", "Try again with a shorter source"],
+        ).model_dump(),
+    )
+
+
+def _quota_error(exc: QuotaExceededError) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=ErrorDetail(
+            code=ErrorCode.TIER_LIMIT_EXCEEDED,
+            message=(
+                f"Monthly generation limit reached "
+                f"({exc.used}/{exc.limit} used)."
+            ),
+            recoverable=True,
+            suggestions=["Upgrade to premium or try again next month"],
         ).model_dump(),
     )
 
@@ -179,6 +201,13 @@ async def generate_study_aids_from_text(
         )
 
     try:
+        ensure_quota_available(
+            user, request.num_flashcards + request.num_quizzes, question_limit
+        )
+    except QuotaExceededError as exc:
+        raise _quota_error(exc) from exc
+
+    try:
         result = await study_aid_service.generate(
             source_text=request.source_text,
             num_flashcards=request.num_flashcards,
@@ -192,13 +221,17 @@ async def generate_study_aids_from_text(
     if not result.payload.total_items:
         raise _empty_result_error()
 
-    study_set = await _persist_study_set(
-        session=session,
-        user=user,
-        result=result,
-        source_hash=request_hash,
-        source_filename=None,
-    )
+    try:
+        study_set = await _persist_study_set(
+            session=session,
+            user=user,
+            result=result,
+            source_hash=request_hash,
+            question_limit=question_limit,
+            source_filename=None,
+        )
+    except QuotaExceededError as exc:
+        raise _quota_error(exc) from exc
 
     return SuccessResponse(
         data=_to_response(study_set),
@@ -222,8 +255,11 @@ async def generate_study_aids_from_pdf(
 ):
     """Generate grounded flashcards and quiz questions from an uploaded PDF."""
     _enforce_tier_limit(num_flashcards + num_quizzes, question_limit)
+    settings = get_settings()
 
-    file_bytes = await file.read()
+    file_bytes = await read_upload_limited(
+        file, settings.pdf_max_bytes, field_name="PDF"
+    )
 
     resolved_difficulty = (difficulty or "medium").lower()
     if resolved_difficulty not in {"easy", "medium", "hard"}:
@@ -248,7 +284,29 @@ async def generate_study_aids_from_pdf(
         )
 
     try:
-        source_text = await pdf_processor.extract_text_only(file_bytes, file.filename or "document.pdf")
+        ensure_quota_available(
+            user, num_flashcards + num_quizzes, question_limit
+        )
+    except QuotaExceededError as exc:
+        raise _quota_error(exc) from exc
+
+    try:
+        source_text = await asyncio.wait_for(
+            pdf_processor.extract_text_only(
+                file_bytes, file.filename or "document.pdf"
+            ),
+            timeout=settings.PDF_PROCESS_TIMEOUT_SECONDS,
+        )
+    except TimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=ErrorDetail(
+                code=ErrorCode.EXTRACTION_FAILED,
+                message="PDF processing took too long",
+                recoverable=True,
+                suggestions=["Try a smaller PDF or paste the text instead"],
+            ).model_dump(),
+        ) from exc
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -274,13 +332,17 @@ async def generate_study_aids_from_pdf(
     if not result.payload.total_items:
         raise _empty_result_error()
 
-    study_set = await _persist_study_set(
-        session=session,
-        user=user,
-        result=result,
-        source_hash=request_hash,
-        source_filename=file.filename,
-    )
+    try:
+        study_set = await _persist_study_set(
+            session=session,
+            user=user,
+            result=result,
+            source_hash=request_hash,
+            question_limit=question_limit,
+            source_filename=file.filename,
+        )
+    except QuotaExceededError as exc:
+        raise _quota_error(exc) from exc
 
     return SuccessResponse(
         data=_to_response(study_set),

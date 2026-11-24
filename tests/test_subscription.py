@@ -32,10 +32,12 @@ def _customer_id(user: User) -> int:
     return user.id.int % 2_000_000_000
 
 
-def _successful_transaction(user: User, amount: int = 943700) -> dict:
+def _successful_transaction(
+    user: User, amount: int = 255000, reference: str = "ref_test"
+) -> dict:
     return {
         "status": "success",
-        "reference": "ref_test",
+        "reference": reference,
         "amount": amount,
         "currency": "NGN",
         "metadata": {"user_id": str(user.id), "purpose": "premium_subscription"},
@@ -53,7 +55,7 @@ def _active_subscription(user: User, next_payment_days: int = 30) -> dict:
             datetime.now(timezone.utc) + timedelta(days=next_payment_days)
         ).isoformat(),
         "customer": {"id": _customer_id(user), "email": user.email},
-        "plan": {"amount": 943700, "currency": "NGN", "interval": "monthly"},
+        "plan": {"amount": 255000, "currency": "NGN", "interval": "monthly"},
     }
 
 
@@ -167,11 +169,11 @@ class TestSubscription:
             return {
                 "status": "success",
                 "reference": reference,
-                "amount": 943700,
+                "amount": 255000,
                 "currency": "NGN",
                 "metadata": {"user_id": "00000000-0000-0000-0000-000000000000"},
                 "customer": {"id": 999, "email": "someone-else@example.com"},
-                "plan": {"amount": 943700, "currency": "NGN", "interval": "monthly"},
+                "plan": {"amount": 255000, "currency": "NGN", "interval": "monthly"},
             }
 
         monkeypatch.setattr(auth_routes, "verify_transaction", fake_verify)
@@ -196,7 +198,7 @@ class TestSubscription:
         await db_session.commit()
 
         async def fake_verify(reference):
-            return _successful_transaction(user)
+            return _successful_transaction(user, reference=reference)
 
         async def fake_list(customer):
             return [_active_subscription(user)]
@@ -223,7 +225,7 @@ class TestSubscription:
         await db_session.commit()
 
         transaction = _successful_transaction(user, amount=1000)
-        transaction["plan"]["amount"] = 943700
+        transaction["plan"]["amount"] = 255000
 
         async def fake_verify(reference):
             return transaction
