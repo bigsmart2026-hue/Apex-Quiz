@@ -545,9 +545,15 @@ async def start_upgrade(
         checkout = await initialize_transaction(
             email=request.email or user.email,
             callback_url=callback_url,
+            amount=settings.PAYSTACK_AMOUNT,
+            currency=settings.PAYSTACK_CURRENCY,
             metadata={
                 "user_id": str(user.id),
                 "purpose": "premium_subscription",
+                "plan_code": settings.PAYSTACK_PLAN_CODE,
+                "plan_interval": settings.PAYSTACK_PLAN_INTERVAL,
+                "plan_amount": settings.PAYSTACK_AMOUNT,
+                "plan_currency": settings.PAYSTACK_CURRENCY,
             },
         )
     except PaystackError as exc:
@@ -757,7 +763,11 @@ async def cancel_subscription(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ):
-    """Disable the Paystack subscription and return to the free tier."""
+    """Stop future billing and return to the free tier.
+
+    One-time checkouts (the bank/MFB-friendly flow) have no Paystack
+    subscription to disable, so cancelling simply ends premium now.
+    """
     if not user.paystack_subscription_id or not user.paystack_email_token:
         # No webhook required: look the subscription up on demand.
         try:
@@ -767,21 +777,13 @@ async def cancel_subscription(
         if subscription:
             apply_paystack_subscription(user, subscription)
 
-    if not user.paystack_subscription_id or not user.paystack_email_token:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=ErrorDetail(
-                code=ErrorCode.INVALID_REQUEST,
-                message="No active Paystack subscription found",
-                recoverable=True,
-                suggestions=["Payments made without a plan cannot be cancelled here"],
-            ).model_dump(),
-        )
-
-    try:
-        await disable_subscription(user.paystack_subscription_id, user.paystack_email_token)
-    except PaystackError as exc:
-        raise _payment_error(exc.message, status_code=exc.status_code) from exc
+    if user.paystack_subscription_id and user.paystack_email_token:
+        try:
+            await disable_subscription(
+                user.paystack_subscription_id, user.paystack_email_token
+            )
+        except PaystackError as exc:
+            raise _payment_error(exc.message, status_code=exc.status_code) from exc
 
     downgrade_to_free(user)
     session.add(user)

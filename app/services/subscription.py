@@ -74,8 +74,13 @@ def transaction_matches_plan(data: dict) -> bool:
     settings = get_settings()
     plan = data.get("plan")
     plan = plan if isinstance(plan, dict) else {}
-    expected_amount = int(plan.get("amount") or settings.PAYSTACK_AMOUNT)
-    expected_currency = str(plan.get("currency") or settings.PAYSTACK_CURRENCY).upper()
+    metadata = parse_metadata(data.get("metadata"))
+    expected_amount = int(
+        plan.get("amount") or metadata.get("plan_amount") or settings.PAYSTACK_AMOUNT
+    )
+    expected_currency = str(
+        plan.get("currency") or metadata.get("plan_currency") or settings.PAYSTACK_CURRENCY
+    ).upper()
     amount = int(data.get("amount") or 0)
     currency = str(data.get("currency") or "").upper()
     if amount < expected_amount:
@@ -100,8 +105,13 @@ def activate_premium(user: User, *, reference: Optional[str], data: dict) -> Non
         return
 
     plan = data.get("plan")
-    if not isinstance(plan, dict):
-        plan = {}
+    if not isinstance(plan, dict) or not plan:
+        metadata = parse_metadata(data.get("metadata"))
+        plan = {
+            "interval": metadata.get("plan_interval"),
+            "amount": metadata.get("plan_amount"),
+            "currency": metadata.get("plan_currency"),
+        }
     customer = data.get("customer") or {}
     user.is_paid = True
     user.tier = SubscriptionTier.PREMIUM

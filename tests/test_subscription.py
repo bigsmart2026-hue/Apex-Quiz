@@ -324,7 +324,7 @@ class TestSubscription:
     async def test_cancel_without_paystack_subscription(
         self, client: AsyncClient, premium_auth_headers, monkeypatch
     ):
-        """Cancelling without any Paystack subscription is rejected."""
+        """A one-time payment has no subscription, so cancel just downgrades."""
         import app.services.subscription as subscription_service
 
         async def fake_list(customer):
@@ -333,8 +333,8 @@ class TestSubscription:
         monkeypatch.setattr(subscription_service, "list_subscriptions", fake_list)
         response = await client.post("/api/auth/cancel", headers=premium_auth_headers)
 
-        assert response.status_code == 400
-        assert response.json()["detail"]["code"] == "INVALID_REQUEST"
+        assert response.status_code == 200
+        assert response.json()["data"]["tier"] == "free"
 
     @pytest.mark.asyncio
     async def test_cancel_looks_up_subscription_without_webhook(

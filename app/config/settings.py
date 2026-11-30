@@ -80,6 +80,8 @@ class Settings(BaseSettings):
     PAYSTACK_CURRENCY: str = "NGN"
     # Amount in the currency's smallest unit (e.g. 255000 = ₦2,550.00).
     PAYSTACK_AMOUNT: int = 255000
+    # Length of premium granted per one-time payment (Paystack plan interval).
+    PAYSTACK_PLAN_INTERVAL: str = "monthly"
     PAYSTACK_CALLBACK_URL: str = "http://localhost:5175/payment/callback"
 
     # Redis Cache

@@ -21,6 +21,14 @@ PAYSTACK_BASE_URL = "https://api.paystack.co"
 BANK_PAGE_SIZE = 100
 BANK_MAX_PAGES = 25
 
+# Paystack only charges recurring subscriptions via card, so a checkout tied to
+# a plan hides bank transfer/USSD (and microfinance bank customers). We create
+# one-time transactions instead and request every locally supported channel.
+# ``bank`` (direct-debit "Pay with bank") is intentionally excluded: it only
+# lists a handful of mandate-enabled banks, while ``bank_transfer`` works from
+# any bank app, including microfinance banks.
+CHECKOUT_CHANNELS = ("card", "bank_transfer", "ussd", "qr", "mobile_money")
+
 
 class PaystackError(Exception):
     """Raised when Paystack rejects a request or cannot be reached."""
@@ -74,6 +82,7 @@ async def initialize_transaction(
     amount: Optional[int] = None,
     currency: Optional[str] = None,
     plan: Optional[str] = None,
+    channels: Optional[list[str]] = None,
 ) -> dict[str, Any]:
     settings = get_settings()
     payload: dict[str, Any] = {
@@ -82,8 +91,12 @@ async def initialize_transaction(
         "currency": currency or settings.PAYSTACK_CURRENCY,
         "callback_url": callback_url,
         "metadata": metadata,
-        "plan": plan or settings.PAYSTACK_PLAN_CODE,
+        "channels": list(channels or CHECKOUT_CHANNELS),
     }
+    # Attaching a plan turns this into a card-only recurring subscription, so
+    # only send it when the caller explicitly asks for one.
+    if plan:
+        payload["plan"] = plan
     result = await _request("POST", "/transaction/initialize", json=payload)
     return result.get("data") or {}
 

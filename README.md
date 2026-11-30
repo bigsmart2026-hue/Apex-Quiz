@@ -109,7 +109,8 @@ Copy `.env.example` to `.env` and fill in local values. Never commit `.env`.
 | `PAYSTACK_PUBLIC_KEY` | - | Paystack public key (safe for client config) |
 | `PAYSTACK_PLAN_CODE` | - | Payment plan code (`PLN_...`) |
 | `PAYSTACK_CURRENCY` | `NGN` | Plan currency, e.g. `NGN` |
-| `PAYSTACK_AMOUNT` | `255000` | Amount in the smallest unit (`₦2,550`); the plan price takes precedence |
+| `PAYSTACK_AMOUNT` | `255000` | Amount in the smallest unit (`₦2,550`) per payment |
+| `PAYSTACK_PLAN_INTERVAL` | `monthly` | Premium period granted per one-time payment |
 | `PAYSTACK_CALLBACK_URL` | `http://localhost:5175/payment/callback` | Frontend callback route |
 | `REDIS_URL` | `redis://localhost:6379/0` | Optional cache |
 | `PDF_MAX_MB` | `20` | Max PDF upload size (see Vercel limits below) |
@@ -140,25 +141,32 @@ Vite only exposes variables prefixed with `VITE_`.
 
 ## Paystack Setup
 
-1. Create a payment plan in **Paystack Dashboard → Products → Payment Plans**.
+1. Create a payment plan in **Paystack Dashboard → Products → Payment Plans** (used
+   for the price/interval shown in the app).
 2. Copy the plan code (`PLN_...`), secret key (`sk_...`), and set them in `.env`:
    - `PAYSTACK_SECRET_KEY`
    - `PAYSTACK_PLAN_CODE`
-   - `PAYSTACK_CURRENCY=NGN` and `PAYSTACK_AMOUNT=255000` (smallest unit; `₦2,550`).
-     The plan's own price/currency overrides these, so keep the dashboard plan in
-     **NGN** too — a USD plan hides the local bank/NIP channels on checkout.
-3. Set `PAYSTACK_CALLBACK_URL` to `<frontend-origin>/payment/callback`, and make sure
+   - `PAYSTACK_CURRENCY=NGN`, `PAYSTACK_AMOUNT=255000` (smallest unit; `₦2,550`), and
+     `PAYSTACK_PLAN_INTERVAL=monthly`.
+3. In **Paystack Dashboard → Settings → Payment channels**, enable **Bank transfer**,
+   **USSD**, **QR**, and **Card**. Bank transfer is what lets customers pay from any
+   Nigerian bank app, including microfinance banks. The direct-debit "Pay with bank"
+   channel is deliberately not requested: it only lists a few mandate-enabled banks,
+   which is why microfinance banks were missing.
+4. Set `PAYSTACK_CALLBACK_URL` to `<frontend-origin>/payment/callback`, and make sure
    every frontend origin is listed in `CORS_ORIGINS` (JSON array).
-4. *(Optional)* Add a webhook in **Settings → API Keys & Webhooks** pointing to
-   `<backend-origin>/api/auth/paystack/webhook` with the `charge.success`,
-   `subscription.create`, `subscription.disable`, and `subscription.not_renew` events.
+5. *(Optional)* Add a webhook in **Settings → API Keys & Webhooks** pointing to
+   `<backend-origin>/api/auth/paystack/webhook` with the `charge.success` event.
    The app also works without a webhook: the callback page verifies the transaction,
    and `GET /api/auth/subscription` reconciles pending payments and lapsed periods
    directly with Paystack.
 
-Clicking **Upgrade to Premium** creates a Paystack transaction and redirects the
-browser to the hosted checkout. The callback page verifies the reference server-side
-before unlocking premium.
+Clicking **Upgrade to Premium** creates a one-time Paystack transaction (no `plan`,
+so all enabled channels stay visible) and redirects the browser to the hosted
+checkout. The callback page verifies the reference server-side before unlocking
+premium for `PAYSTACK_PLAN_INTERVAL`. Renewal is manual: when the period lapses the
+account returns to Free until the user pays again. Attaching a Paystack plan would
+make the checkout card-only, which is why the app charges one-time instead.
 
 ## Vercel Deployment
 
@@ -196,6 +204,7 @@ PAYSTACK_SECRET_KEY
 PAYSTACK_PLAN_CODE
 PAYSTACK_CURRENCY=NGN
 PAYSTACK_AMOUNT=255000
+PAYSTACK_PLAN_INTERVAL=monthly
 PAYSTACK_CALLBACK_URL=https://<your-domain>/payment/callback
 CORS_ORIGINS=["https://<your-domain>"]
 DEBUG=false
