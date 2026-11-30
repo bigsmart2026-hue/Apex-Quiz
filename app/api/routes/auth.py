@@ -541,19 +541,30 @@ async def start_upgrade(
         )
 
     try:
+        # The plan is the source of truth for price/currency/interval. Reading it
+        # here keeps the charge identical to the price shown in the app even if
+        # an amount env var is stale.
+        plan = await fetch_plan(settings.PAYSTACK_PLAN_CODE)
+    except PaystackError:
+        plan = {}
+    amount = int(plan.get("amount") or settings.PAYSTACK_AMOUNT)
+    currency = str(plan.get("currency") or settings.PAYSTACK_CURRENCY)
+    interval = str(plan.get("interval") or settings.PAYSTACK_PLAN_INTERVAL)
+
+    try:
         callback_url = allowed_callback_url(request.callback_url, settings.PAYSTACK_CALLBACK_URL)
         checkout = await initialize_transaction(
             email=request.email or user.email,
             callback_url=callback_url,
-            amount=settings.PAYSTACK_AMOUNT,
-            currency=settings.PAYSTACK_CURRENCY,
+            amount=amount,
+            currency=currency,
             metadata={
                 "user_id": str(user.id),
                 "purpose": "premium_subscription",
                 "plan_code": settings.PAYSTACK_PLAN_CODE,
-                "plan_interval": settings.PAYSTACK_PLAN_INTERVAL,
-                "plan_amount": settings.PAYSTACK_AMOUNT,
-                "plan_currency": settings.PAYSTACK_CURRENCY,
+                "plan_interval": interval,
+                "plan_amount": amount,
+                "plan_currency": currency,
             },
         )
     except PaystackError as exc:

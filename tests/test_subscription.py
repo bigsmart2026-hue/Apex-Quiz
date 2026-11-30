@@ -82,13 +82,23 @@ class TestSubscription:
         import app.api.routes.auth as auth_routes
 
         async def fake_initialize(**kwargs):
+            assert kwargs["amount"] == 255000
+            assert kwargs["currency"] == "NGN"
             return {
                 "authorization_url": "https://checkout.paystack.com/test",
                 "access_code": "access_test",
                 "reference": "ref_pending",
             }
 
+        async def fake_plan(plan_code):
+            return {
+                "amount": 255000,
+                "currency": "NGN",
+                "interval": "monthly",
+            }
+
         monkeypatch.setattr(auth_routes, "initialize_transaction", fake_initialize)
+        monkeypatch.setattr(auth_routes, "fetch_plan", fake_plan)
         headers = await _register(client, "checkout@example.com")
 
         response = await client.post(
