@@ -130,11 +130,24 @@ async function loginWithFirebase(firebaseUser, forceRefresh = false) {
   }
 }
 
+let sessionPromise = null;
+
 /**
  * Verifies the stored session, refreshing or exchanging the Firebase token.
+ * Concurrent callers share one exchange so mobile startups do not fire a burst
+ * of /auth/me, /auth/refresh, and /auth/firebase requests.
  * @returns {Promise<string|null>} access token, or null when signed out/backend down.
  */
-export async function ensureBackendSession() {
+export function ensureBackendSession() {
+  if (!sessionPromise) {
+    sessionPromise = ensureBackendSessionInner().finally(() => {
+      sessionPromise = null;
+    });
+  }
+  return sessionPromise;
+}
+
+async function ensureBackendSessionInner() {
   const firebaseUser = await getFirebaseUser();
   if (!firebaseUser) {
     clearBackendSession();
