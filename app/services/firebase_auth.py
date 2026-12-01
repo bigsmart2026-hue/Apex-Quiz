@@ -10,6 +10,7 @@ from typing import Any, Optional
 
 import httpx
 import jwt
+from cryptography.x509 import load_pem_x509_certificate
 
 from app.config.settings import get_settings
 
@@ -89,9 +90,26 @@ async def verify_firebase_id_token(id_token: str) -> dict[str, Any]:
 
     certificates = await _get_certificates()
     try:
+        header = jwt.get_unverified_header(id_token)
+    except jwt.InvalidTokenError as exc:
+        raise FirebaseAuthError("Firebase ID token is invalid") from exc
+
+    key_id = header.get("kid")
+    if not isinstance(key_id, str) or key_id not in certificates:
+        raise FirebaseAuthError("Firebase ID token signing key is unknown")
+
+    certificate_pem = certificates[key_id]
+    try:
+        # Google publishes X.509 certificates, but PyJWT only accepts public
+        # keys directly; convert the matching certificate first.
+        public_key = load_pem_x509_certificate(certificate_pem.encode("utf-8")).public_key()
+    except ValueError:
+        public_key = certificate_pem
+
+    try:
         claims = jwt.decode(
             id_token,
-            certificates,
+            public_key,
             algorithms=["RS256"],
             audience=project_id,
             issuer=f"https://securetoken.google.com/{project_id}",
@@ -99,7 +117,7 @@ async def verify_firebase_id_token(id_token: str) -> dict[str, Any]:
         )
     except jwt.ExpiredSignatureError as exc:
         raise FirebaseAuthError("Firebase ID token has expired") from exc
-    except jwt.InvalidTokenError as exc:
+    except (jwt.InvalidTokenError, jwt.InvalidKeyError) as exc:
         raise FirebaseAuthError("Firebase ID token is invalid") from exc
 
     subject = str(claims.get("sub") or "")
