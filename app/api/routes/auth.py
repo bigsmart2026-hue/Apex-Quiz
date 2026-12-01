@@ -1,6 +1,7 @@
 """Authentication API routes."""
 import hashlib
 import json
+import logging
 import secrets
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status, Request
@@ -51,6 +52,7 @@ from app.services.subscription import (
 
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
+logger = logging.getLogger(__name__)
 
 
 class RegisterRequest(BaseModel):
@@ -518,8 +520,19 @@ async def start_upgrade(
     settings = get_settings()
 
     # Reconcile a previous checkout first so a completed payment can never be
-    # charged twice from a stale tab.
-    await reconcile_subscription(user, session)
+    # charged twice from a stale tab. This must never block a new checkout, so
+    # a failed/legacy reconciliation degrades gracefully.
+    try:
+        await reconcile_subscription(user, session)
+    except Exception:
+        logger.exception("Subscription reconciliation failed before checkout")
+        try:
+            await session.rollback()
+            refreshed = await session.get(User, user.id)
+            if refreshed is not None:
+                user = refreshed
+        except Exception:
+            logger.exception("Could not recover the session after reconciliation failure")
 
     if user.is_paid:
         raise HTTPException(
@@ -548,19 +561,33 @@ async def start_upgrade(
         plan = await fetch_plan(settings.PAYSTACK_PLAN_CODE)
     except PaystackError:
         plan = {}
-    amount = int(plan.get("amount") or settings.PAYSTACK_AMOUNT)
+    if not isinstance(plan, dict):
+        plan = {}
+    try:
+        amount = int(plan.get("amount") or settings.PAYSTACK_AMOUNT)
+    except (TypeError, ValueError):
+        amount = settings.PAYSTACK_AMOUNT
     currency = str(plan.get("currency") or settings.PAYSTACK_CURRENCY)
     interval = str(plan.get("interval") or settings.PAYSTACK_PLAN_INTERVAL)
 
     try:
         # Trust the origin this request actually arrived on as well, so preview
         # and alias domains (e.g. mobile/PWA hosts) are not rejected just
-        # because CORS_ORIGINS was not updated.
-        request_origin = f"{http_request.url.scheme}://{http_request.headers.get('host', '')}"
+        # because CORS_ORIGINS was not updated. Proxies may terminate TLS, so
+        # consider both the forwarded proto and the direct scheme.
+        forwarded_proto = (
+            http_request.headers.get("x-forwarded-proto", "").split(",")[0].strip()
+        )
+        host = http_request.headers.get("host") or http_request.url.netloc
+        request_origins = [
+            f"{forwarded_proto or http_request.url.scheme}://{host}",
+            f"https://{host}",
+            f"http://{host}",
+        ]
         callback_url = allowed_callback_url(
             payload.callback_url,
             settings.PAYSTACK_CALLBACK_URL,
-            extra_origins=[request_origin],
+            extra_origins=request_origins,
         )
         checkout = await initialize_transaction(
             email=payload.email or user.email,
@@ -587,7 +614,16 @@ async def start_upgrade(
     if checkout.get("reference"):
         user.paystack_reference = checkout["reference"]
         session.add(user)
-        await session.commit()
+        try:
+            await session.commit()
+        except Exception:
+            # A persistence hiccup must not prevent the customer from paying;
+            # the callback/verification path can still activate premium.
+            logger.exception("Could not store the pending Paystack reference")
+            try:
+                await session.rollback()
+            except Exception:
+                pass
 
     return SuccessResponse(
         data=CheckoutResponse(

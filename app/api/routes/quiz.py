@@ -9,7 +9,11 @@ from fastapi import APIRouter, Depends, File, UploadFile, Form, HTTPException, s
 from sqlmodel import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import get_current_user, get_question_limit
+from app.auth.dependencies import (
+    get_current_user,
+    get_question_limit,
+    require_paid_tier,
+)
 from app.models.database import Quiz, PDFDocument
 from app.models.session import get_db_session
 from app.schemas.quiz import (
@@ -74,11 +78,11 @@ async def generate_quiz_from_pdf(
     difficulty: Optional[str] = Form(default=None),
     topics: Optional[str] = Form(default=None),
     question_types: Optional[str] = Form(default=None),
-    user=Depends(get_current_user),
+    user=Depends(require_paid_tier),
     question_limit: int = Depends(get_question_limit),
     session: AsyncSession = Depends(get_db_session),
 ):
-    """Generate quiz from uploaded PDF."""
+    """Generate quiz from uploaded PDF (premium only)."""
     start_time = time.time()
     quiz_id = str(uuid.uuid4())
     
@@ -275,11 +279,11 @@ async def generate_quiz_from_pdf(
 @router.post("/generate/text", response_model=SuccessResponse[QuizResponse])
 async def generate_quiz_from_text(
     request: TextQuizRequest,
-    user=Depends(get_current_user),
+    user=Depends(require_paid_tier),
     question_limit: int = Depends(get_question_limit),
     session: AsyncSession = Depends(get_db_session),
 ):
-    """Generate quiz from direct text input (bypasses PDF processing)."""
+    """Generate quiz from direct text input (premium only)."""
     start_time = time.time()
     quiz_id = str(uuid.uuid4())
     

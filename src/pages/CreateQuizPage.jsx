@@ -129,14 +129,20 @@ export default function CreateQuizPage() {
     ...(effectiveWantTf ? ['true_false'] : []),
   ];
 
-  const canGenerate = !(
-    phase === 'working' ||
-    questionTypes.length === 0 ||
-    (source === 'pdf' && !file) ||
-    (source === 'text' && text.trim().length < 100)
-  );
+  const inputsReady =
+    questionTypes.length > 0 &&
+    (source === 'pdf' ? Boolean(file) : text.trim().length >= 100);
+
+  // Free users can always click so the upgrade prompt opens, even before they
+  // have chosen a source.
+  const canGenerate = phase !== 'working' && (isPremium ? inputsReady : true);
 
   const handleGenerate = async () => {
+    if (!isPremium) {
+      openUpgrade('AI quiz generation is a Premium feature. Upgrade to turn PDFs and notes into playable quizzes.');
+      return;
+    }
+
     setError(null);
     setSuggestions([]);
     setResult(null);
@@ -180,6 +186,9 @@ export default function CreateQuizPage() {
       if (isUnavailable(err)) {
         setBackendDown(true);
         setError(null);
+      } else if (err?.code === 'SUBSCRIPTION_REQUIRED') {
+        setError(err.message);
+        openUpgrade('AI quiz generation is available to Premium subscribers.');
       } else if (err?.code === 'TIER_LIMIT_EXCEEDED') {
         setError(err.message);
         openUpgrade(`Free plans allow up to ${questionLimit} questions — upgrade for up to 50.`);
@@ -280,6 +289,35 @@ export default function CreateQuizPage() {
               )}
             </div>
           </motion.div>
+
+          {!isPremium && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="p-4 rounded-xl bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 flex flex-col sm:flex-row sm:items-center gap-3"
+            >
+              <div className="w-9 h-9 rounded-lg bg-amber-100 dark:bg-amber-900/50 flex items-center justify-center flex-shrink-0">
+                <Crown className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+              </div>
+              <div className="flex-1">
+                <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                  AI quiz generation is a Premium feature
+                </p>
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  Turn PDFs and notes into ready-to-play quizzes. Upgrade to unlock it.
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  openUpgrade('AI quiz generation is available to Premium subscribers.')
+                }
+              >
+                See plans
+              </Button>
+            </motion.div>
+          )}
 
           {backendDown && (
             <motion.div
@@ -521,8 +559,18 @@ export default function CreateQuizPage() {
               />
             </div>
 
-            <Button fullWidth loading={phase === 'working'} disabled={!canGenerate} onClick={handleGenerate} icon={<Sparkles className="w-4 h-4" />}>
-              {phase === 'working' ? `${GENERATION_STEPS[stepIdx]}…` : 'Generate quiz'}
+            <Button
+              fullWidth
+              loading={phase === 'working'}
+              disabled={!canGenerate}
+              onClick={handleGenerate}
+              icon={isPremium ? <Sparkles className="w-4 h-4" /> : <Crown className="w-4 h-4" />}
+            >
+              {phase === 'working'
+                ? `${GENERATION_STEPS[stepIdx]}.`
+                : isPremium
+                  ? 'Generate quiz'
+                  : 'Upgrade to generate'}
             </Button>
 
             {phase === 'working' && (
@@ -685,13 +733,18 @@ export default function CreateQuizPage() {
                 <Crown className="w-5 h-5 text-amber-600 dark:text-amber-400" />
               </div>
               <div className="flex-1 text-center sm:text-left">
-                <p className="font-semibold text-slate-900 dark:text-white">Need longer quizzes?</p>
+                <p className="font-semibold text-slate-900 dark:text-white">Unlock AI quiz generation</p>
                 <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Premium generates up to 50 questions per quiz instead of {questionLimit}.
+                  Premium turns PDFs and notes into quizzes with up to 50 questions each.
                 </p>
               </div>
-              <Button variant="outline" onClick={() => openUpgrade()}>
-                See plans
+              <Button
+                variant="outline"
+                onClick={() =>
+                  openUpgrade('AI quiz generation is available to Premium subscribers.')
+                }
+              >
+                Go Premium
               </Button>
             </Card>
           )}
