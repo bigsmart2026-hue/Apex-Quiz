@@ -509,7 +509,8 @@ async def get_upgrade_plan():
 
 @router.post("/upgrade", response_model=SuccessResponse[CheckoutResponse])
 async def start_upgrade(
-    request: UpgradeRequest,
+    payload: UpgradeRequest,
+    http_request: Request,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ):
@@ -552,9 +553,17 @@ async def start_upgrade(
     interval = str(plan.get("interval") or settings.PAYSTACK_PLAN_INTERVAL)
 
     try:
-        callback_url = allowed_callback_url(request.callback_url, settings.PAYSTACK_CALLBACK_URL)
+        # Trust the origin this request actually arrived on as well, so preview
+        # and alias domains (e.g. mobile/PWA hosts) are not rejected just
+        # because CORS_ORIGINS was not updated.
+        request_origin = f"{http_request.url.scheme}://{http_request.headers.get('host', '')}"
+        callback_url = allowed_callback_url(
+            payload.callback_url,
+            settings.PAYSTACK_CALLBACK_URL,
+            extra_origins=[request_origin],
+        )
         checkout = await initialize_transaction(
-            email=request.email or user.email,
+            email=payload.email or user.email,
             callback_url=callback_url,
             amount=amount,
             currency=currency,

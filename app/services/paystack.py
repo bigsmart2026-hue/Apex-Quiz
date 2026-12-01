@@ -202,7 +202,9 @@ def parse_metadata(raw: Any) -> dict[str, Any]:
     return {}
 
 
-def allowed_callback_url(provided: Optional[str], fallback: str) -> str:
+def allowed_callback_url(
+    provided: Optional[str], fallback: str, extra_origins: Optional[list[str]] = None
+) -> str:
     """Only allow redirects back to known frontend origins."""
     settings = get_settings()
     if not provided:
@@ -213,7 +215,10 @@ def allowed_callback_url(provided: Optional[str], fallback: str) -> str:
         raise PaystackError("Invalid payment callback URL", 400)
 
     origin = f"{parsed.scheme}://{parsed.netloc}"
-    allowed = {f"{urlparse(o).scheme}://{urlparse(o).netloc}" for o in settings.CORS_ORIGINS}
+    allowed = {
+        f"{urlparse(o).scheme}://{urlparse(o).netloc}"
+        for o in [*settings.CORS_ORIGINS, *(extra_origins or [])]
+    }
     fallback_parsed = urlparse(fallback)
     allowed.add(f"{fallback_parsed.scheme}://{fallback_parsed.netloc}")
 
