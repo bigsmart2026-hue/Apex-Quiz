@@ -46,7 +46,7 @@ def _base_payload(user_id: str, token_type: str, token_version: int, expires: da
         "iss": settings.JWT_ISSUER,
         "aud": settings.JWT_AUDIENCE,
         "type": token_type,
-        "token_version": int(token_version),
+        "token_version": int(token_version or 0),
     }
 
 

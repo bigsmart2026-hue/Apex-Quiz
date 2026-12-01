@@ -55,6 +55,14 @@ router = APIRouter(prefix="/auth", tags=["authentication"])
 logger = logging.getLogger(__name__)
 
 
+def _tier_name(user: User) -> str:
+    """Return a serializable tier even if an old row has a NULL/legacy value."""
+    tier = user.tier
+    if isinstance(tier, SubscriptionTier):
+        return tier.value
+    return str(tier or SubscriptionTier.FREE.value)
+
+
 class RegisterRequest(BaseModel):
     """User registration request."""
     email: EmailStr
@@ -310,9 +318,9 @@ async def firebase_login(
     tokens = create_token_pair(
         user_id=str(user.id),
         is_paid=user.is_paid,
-        tier=user.tier.value,
+        tier=_tier_name(user),
         email=user.email,
-        token_version=user.token_version,
+        token_version=user.token_version or 0,
     )
     return SuccessResponse(
         data=TokenResponse(
@@ -321,7 +329,7 @@ async def firebase_login(
                 "id": str(user.id),
                 "email": user.email,
                 "full_name": user.full_name,
-                "tier": user.tier.value,
+                "tier": _tier_name(user),
                 "is_paid": user.is_paid,
             },
         ),

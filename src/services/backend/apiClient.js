@@ -117,12 +117,17 @@ async function getFirebaseUser() {
 
 async function loginWithFirebase(firebaseUser, forceRefresh = false) {
   const idToken = await firebaseUser.getIdToken(forceRefresh);
-  const response = await rawFetch('/api/auth/firebase', {
-    method: 'POST',
-    json: { id_token: idToken },
-  });
-  writeTokens({ ...response.data, firebase_uid: firebaseUser.uid });
-  return response.data.access_token;
+  try {
+    const response = await rawFetch('/api/auth/firebase', {
+      method: 'POST',
+      json: { id_token: idToken },
+    });
+    writeTokens({ ...response.data, firebase_uid: firebaseUser.uid });
+    return response.data.access_token;
+  } catch (err) {
+    console.error('Firebase session exchange failed:', err);
+    throw err;
+  }
 }
 
 /**

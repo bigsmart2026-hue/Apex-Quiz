@@ -221,12 +221,16 @@ class ErrorHandlingMiddleware(BaseHTTPMiddleware):
                 extra={"request_id": getattr(request.state, "request_id", None)}
             )
             
+            message = "An unexpected error occurred"
+            if request.url.path == "/api/auth/firebase":
+                message = f"Firebase login failed ({type(e).__name__}): {str(e)[:250]}"
+
             return JSONResponse(
                 status_code=500,
                 content=ErrorResponse(
                     error=ErrorDetail(
                         code=ErrorCode.INTERNAL_ERROR,
-                        message="An unexpected error occurred",
+                        message=message,
                         recoverable=True,
                         suggestions=["Please try again or contact support"]
                     ),

@@ -44,6 +44,8 @@ _USER_COLUMNS = {
     "paystack_reference": "VARCHAR(255)",
     "firebase_uid": "VARCHAR(128)",
     "token_version": "INTEGER NOT NULL DEFAULT 0",
+    "is_verified": "BOOLEAN NOT NULL DEFAULT FALSE",
+    "last_login": "TIMESTAMP",
 }
 
 
