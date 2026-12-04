@@ -117,6 +117,7 @@ export const computeQuizXp = ({ score, total, isDaily = false, streak = 0, avgAn
 export const getAccuracy = (score, total) => (total > 0 ? Math.round((score / total) * 100) : 0);
 
 export const DEFAULT_PROFILE = {
+  nickname: null,
   xp: 0,
   unlockedLevel: 1,
   currentStreak: 0,

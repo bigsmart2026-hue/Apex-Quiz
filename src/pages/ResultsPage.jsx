@@ -11,6 +11,9 @@ import Confetti from '../components/Confetti';
 import ScoreRing from '../components/ui/ScoreRing';
 import Button from '../components/ui/Button';
 import StatCard from '../components/ui/StatCard';
+import ShareResultButton from '../components/ShareResultButton';
+import DownloadResultCardButton from '../components/DownloadResultCardButton';
+import { getNaijaNickname } from '../utils/naijaNickname';
 
 const formatTime = (ms) => {
   const s = Math.round(ms / 1000);
@@ -29,6 +32,7 @@ export default function ResultsPage() {
     completionSummary,
     challenge,
     isDaily,
+    category,
   } = useQuizStore(
     useShallow((s) => ({
       questions: s.questions,
@@ -39,6 +43,7 @@ export default function ResultsPage() {
       completionSummary: s.completionSummary,
       challenge: s.challenge,
       isDaily: s.isDaily,
+      category: s.category,
     }))
   );
 
@@ -48,6 +53,39 @@ export default function ResultsPage() {
   const total = questions.length;
   const accuracy = completionSummary?.accuracyPct ?? (total > 0 ? Math.round((score / total) * 100) : 0);
   const timeTakenMs = completionSummary?.timeTakenMs ?? 0;
+  const nickname = completionSummary?.nickname || getNaijaNickname({
+    accuracyPct: accuracy,
+    avgAnswerSec: completionSummary?.avgAnswerSec,
+  });
+
+  const sharePayload = useMemo(() => ({
+    kind: 'quiz',
+    title: category?.name || 'Quiz Result',
+    subtitle: isDaily
+      ? 'Daily Challenge'
+      : challenge
+        ? 'Head-to-head Challenge'
+        : 'Single-player Quiz',
+    score,
+    total,
+    accuracy,
+    nickname,
+    timeTakenMs,
+    points: completionSummary?.totalPoints ?? null,
+    date: new Date().toISOString(),
+  }), [
+    category?.name,
+    isDaily,
+    challenge,
+    score,
+    total,
+    accuracy,
+    nickname,
+    timeTakenMs,
+    completionSummary?.totalPoints,
+  ]);
+
+  const shareText = `I scored ${score}/${total} (${accuracy}%) and earned the Naija name "${nickname}" on Apex Quiz!`;
 
   const { gradeColor, gradeText, gradeMessage } = useMemo(() => {
     if (accuracy >= 80)
@@ -114,6 +152,10 @@ export default function ResultsPage() {
                   Quiz Complete {isDaily && '· Daily Challenge'}
                 </p>
                 <h1 className={`text-3xl sm:text-4xl font-heading ${gradeColor}`}>{gradeText}</h1>
+                <p className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-bold uppercase tracking-wider text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+                  <Award className="h-3.5 w-3.5" />
+                  Your Naija name: {nickname}
+                </p>
                 <p className="text-slate-600 dark:text-slate-400 text-sm">
                   {score} / {total} correct · {gradeMessage}
                 </p>
@@ -212,6 +254,8 @@ export default function ResultsPage() {
                   Challenge a Friend
                 </Button>
               )}
+              <ShareResultButton payload={sharePayload} text={shareText} title={`${category?.name || 'Quiz'} result`} />
+              <DownloadResultCardButton payload={sharePayload} />
             </div>
           </motion.div>
 

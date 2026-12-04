@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Trophy, Swords, Bell, Check, ChevronRight, FilePlus2, LogOut, Menu, X } from 'lucide-react';
+import { Trophy, Swords, Bell, Check, ChevronRight, FilePlus2, LogOut, Menu, X, Zap } from 'lucide-react';
 import useQuizStore from '../store/useQuizStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { useFirebaseAuth } from '../hooks/useFirebaseAuth';
@@ -15,6 +15,7 @@ import Badge from './ui/Badge';
 
 const NAV_LINKS = [
   { to: '/create', label: 'Create', title: 'Create a quiz from PDF or text', icon: FilePlus2 },
+  { to: '/arena', label: 'Arena', title: 'Apex Arena host mode', icon: Zap },
   { to: '/leaderboard', label: 'Leaderboard', title: 'Leaderboard', icon: Trophy, leaderboardOnly: true },
   { to: '/challenges', label: 'Challenges', title: 'Friend challenges', icon: Swords },
 ];

@@ -1,4 +1,5 @@
 """Database session management."""
+import logging
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 from sqlmodel import SQLModel
@@ -8,6 +9,7 @@ from app.config.settings import get_settings
 
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 # Convert sync URL to the async driver used by SQLAlchemy.
 database_url = settings.DATABASE_URL
@@ -48,6 +50,18 @@ _USER_COLUMNS = {
     "last_login": "TIMESTAMP",
 }
 
+_ARENA_ROOM_COLUMNS = {
+    "phase": "VARCHAR(16) NOT NULL DEFAULT 'lobby'",
+    "question_started_at": "TIMESTAMP",
+    "question_ends_at": "TIMESTAMP",
+    "question_revealed_at": "TIMESTAMP",
+    "phase_ends_at": "TIMESTAMP",
+}
+
+_ARENA_PARTICIPANT_COLUMNS = {
+    "nickname": "VARCHAR(32)",
+}
+
 
 def _upgrade_schema(sync_conn) -> None:
     """Idempotently add Paystack columns to an existing users table.
@@ -75,6 +89,32 @@ def _upgrade_schema(sync_conn) -> None:
             )
         )
 
+    if inspector.has_table("arena_rooms"):
+        room_columns = {
+            column["name"] for column in inspector.get_columns("arena_rooms")
+        }
+        for name, ddl_type in _ARENA_ROOM_COLUMNS.items():
+            if name not in room_columns:
+                sync_conn.execute(
+                    text(f'ALTER TABLE arena_rooms ADD COLUMN "{name}" {ddl_type}')
+                )
+                room_columns.add(name)
+
+    if inspector.has_table("arena_participants"):
+        participant_columns = {
+            column["name"]
+            for column in inspector.get_columns("arena_participants")
+        }
+        for name, ddl_type in _ARENA_PARTICIPANT_COLUMNS.items():
+            if name not in participant_columns:
+                sync_conn.execute(
+                    text(
+                        f'ALTER TABLE arena_participants ADD COLUMN "{name}" '
+                        f"{ddl_type}"
+                    )
+                )
+                participant_columns.add(name)
+
     # Preserve identifiers from the old Stripe-named columns when present.
     if "stripe_customer_id" in existing:
         sync_conn.execute(
@@ -93,7 +133,20 @@ def _upgrade_schema(sync_conn) -> None:
 
 
 async def init_db() -> None:
-    """Initialize database tables and apply lightweight schema upgrades."""
+    """Initialize database tables and apply lightweight schema upgrades.
+
+    When Arena is enabled against PostgreSQL, schema changes are owned by
+    Alembic (run ``alembic upgrade head`` as a deploy step). SQLite remains on
+    ``create_all`` so local development and the existing test suite keep
+    working without a migration step.
+    """
+    if settings.ARENA_ENABLED and not _is_sqlite:
+        logger.info(
+            "Arena enabled: PostgreSQL schema is managed by Alembic; "
+            "skipping create_all"
+        )
+        return
+
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)
         await conn.run_sync(_upgrade_schema)

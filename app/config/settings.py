@@ -105,6 +105,35 @@ class Settings(BaseSettings):
     RATE_LIMIT_AI_REQUESTS: int = 20
     TRUST_PROXY_HEADERS: bool = False
 
+    # Arena (real-time competitive mode)
+    ARENA_ENABLED: bool = False
+    ARENA_MAX_PLAYERS_FREE: int = 25
+    ARENA_MAX_PLAYERS_PREMIUM: int = 100
+    ARENA_MAX_SPECTATORS: int = 200
+    ARENA_MAX_ROOMS_FREE: int = 1
+    ARENA_MAX_ROOMS_PREMIUM: int = 5
+    ARENA_MAX_QUESTIONS_FREE: int = 10
+    ARENA_MAX_QUESTIONS_PREMIUM: int = 50
+    ARENA_AI_GENERATIONS_FREE_MONTHLY: int = 5
+    ARENA_AI_GENERATIONS_PREMIUM_MONTHLY: int = 100
+    ARENA_BASE_POINTS: int = 100
+    ARENA_SPEED_BONUS_MAX: int = 50
+    ARENA_ANSWER_GRACE_MS: int = 250
+    ARENA_DEFAULT_QUESTION_TIMER_SECONDS: int = 20
+    ARENA_MAX_QUESTION_TIMER_SECONDS: int = 120
+    ARENA_DEFAULT_LATE_JOIN_CUTOFF_PCT: int = 50
+    ARENA_GUEST_SESSION_TTL_HOURS: int = 24
+    ARENA_WS_TICKET_TTL_SECONDS: int = 60
+    ARENA_WS_HEARTBEAT_SECONDS: int = 20
+    ARENA_WS_MAX_MESSAGE_BYTES: int = 16384
+    ARENA_LEASE_TTL_SECONDS: int = 15
+    ARENA_LEASE_HEARTBEAT_SECONDS: int = 5
+    ARENA_EVENT_RETENTION_DAYS: int = 30
+    ARENA_AUDIT_RETENTION_DAYS: int = 365
+    ARENA_RESULTS_RETENTION_DAYS: int = 30
+    ARENA_REACTION_RATE_PER_MINUTE: int = 10
+    ARENA_PIN_LENGTH: int = 6
+
     # Security headers
     ENABLE_SECURITY_HEADERS: bool = True
     HSTS_MAX_AGE: int = 31536000
@@ -129,6 +158,24 @@ class Settings(BaseSettings):
                 )
             if "*" in self.CORS_ORIGINS:
                 raise ValueError("Wildcard CORS origins are not allowed in production")
+            if self.ARENA_ENABLED and self.DATABASE_URL.startswith("sqlite"):
+                raise ValueError(
+                    "Arena requires PostgreSQL in production; set DATABASE_URL "
+                    "to a PostgreSQL URL"
+                )
+        if self.ARENA_LEASE_HEARTBEAT_SECONDS >= self.ARENA_LEASE_TTL_SECONDS:
+            raise ValueError(
+                "ARENA_LEASE_HEARTBEAT_SECONDS must be less than "
+                "ARENA_LEASE_TTL_SECONDS"
+            )
+        if (
+            self.ARENA_DEFAULT_QUESTION_TIMER_SECONDS
+            > self.ARENA_MAX_QUESTION_TIMER_SECONDS
+        ):
+            raise ValueError(
+                "ARENA_DEFAULT_QUESTION_TIMER_SECONDS exceeds "
+                "ARENA_MAX_QUESTION_TIMER_SECONDS"
+            )
         return self
 
 

@@ -68,7 +68,8 @@ export function clearBackendSession() {
 }
 
 function parseError(status, body) {
-  const detail = body?.detail ?? body?.error ?? {};
+  const rawDetail = body?.detail ?? body?.error ?? {};
+  const detail = typeof rawDetail === 'string' ? { message: rawDetail } : rawDetail;
   return new BackendApiError({
     code: detail.code || (status === 403 ? 'FORBIDDEN' : status === 401 ? 'UNAUTHORIZED' : 'REQUEST_FAILED'),
     message: detail.message || `Request failed (${status})`,
@@ -77,8 +78,8 @@ function parseError(status, body) {
   });
 }
 
-async function rawFetch(path, { method = 'GET', json, formData, token } = {}) {
-  const headers = {};
+async function rawFetch(path, { method = 'GET', json, formData, token, headers: extraHeaders } = {}) {
+  const headers = { ...(extraHeaders || {}) };
   let body;
   if (formData) {
     body = formData;
@@ -192,16 +193,24 @@ async function ensureBackendSessionInner() {
 }
 
 /**
+ * Unauthenticated request for guest-safe endpoints and participant-token APIs.
+ * Throws BackendUnavailableError when the backend is down.
+ */
+export async function publicApiFetch(path, { method = 'GET', json, formData, headers } = {}) {
+  return rawFetch(path, { method, json, formData, headers });
+}
+
+/**
  * Authenticated request. Refreshes the token once on 401.
  * Throws BackendUnavailableError when the backend is down.
  */
-export async function apiFetch(path, { method = 'GET', json, formData } = {}) {
+export async function apiFetch(path, { method = 'GET', json, formData, headers } = {}) {
   const token = await ensureBackendSession();
   if (!token) {
     throw new BackendUnavailableError();
   }
   try {
-    return await rawFetch(path, { method, json, formData, token });
+    return await rawFetch(path, { method, json, formData, token, headers });
   } catch (err) {
     if (err instanceof BackendApiError && err.status === 401) {
       const firebaseUser = await getFirebaseUser();
@@ -209,7 +218,7 @@ export async function apiFetch(path, { method = 'GET', json, formData } = {}) {
       clearBackendSession();
       try {
         const retryToken = await loginWithFirebase(firebaseUser, true);
-        return await rawFetch(path, { method, json, formData, token: retryToken });
+        return await rawFetch(path, { method, json, formData, token: retryToken, headers });
       } catch (exchangeError) {
         if (exchangeError instanceof BackendUnavailableError) throw exchangeError;
         throw exchangeError;

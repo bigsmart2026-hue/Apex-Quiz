@@ -1,5 +1,8 @@
 import { motion } from 'framer-motion';
-import { Flame, Puzzle, Target, Zap, TrendingUp, Lock, Crown } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Crown, Flame, KeyRound, Lock, Puzzle, Sparkles, Swords, Target, TrendingUp, Zap,
+} from 'lucide-react';
 import useQuizStore from '../store/useQuizStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { useSubscriptionStore } from '../store/useSubscriptionStore';
@@ -12,8 +15,10 @@ import StatCard from '../components/ui/StatCard';
 import EmptyState from '../components/ui/EmptyState';
 import { ACHIEVEMENTS } from '../utils/achievements';
 import { categories } from '../utils/categories';
+import { getNaijaNickname } from '../utils/naijaNickname';
 
 export default function ProfilePage() {
+  const navigate = useNavigate();
   const user = useQuizStore((s) => s.user);
   const profile = useProfileStore((s) => s.profile);
   const levelInfo = useProfileStore((s) => s.levelInfo);
@@ -34,6 +39,7 @@ export default function ProfilePage() {
   const accuracy = profile.questionsAnswered > 0
     ? Math.round((profile.correctAnswers / profile.questionsAnswered) * 100)
     : 0;
+  const nickname = profile.nickname || getNaijaNickname({ accuracyPct: accuracy });
 
   const unlockedAchievements = Object.keys(profile.achievements || {});
 
@@ -56,8 +62,11 @@ export default function ProfilePage() {
                   {user?.displayName}
                 </h1>
                 <p className="text-sm text-slate-600 dark:text-slate-400">{user?.email}</p>
-                <div className="flex items-center justify-center sm:justify-start gap-2 mt-2">
+                <div className="mt-2 flex flex-wrap items-center justify-center gap-2 sm:justify-start">
                   <Badge variant="amber">Level {levelInfo.level} — {levelInfo.name}</Badge>
+                  <Badge variant="amber" icon={<Sparkles className="w-3.5 h-3.5" />}>
+                    {nickname}
+                  </Badge>
                   <Badge variant="emerald">
                     <Flame className="w-3.5 h-3.5" /> {profile.currentStreak} day streak
                   </Badge>
@@ -105,19 +114,86 @@ export default function ProfilePage() {
               {isPremium ? (
                 <button
                   onClick={() => sub.cancel()}
-                  className="px-5 py-2.5 rounded-xl border-2 border-slate-200 dark:border-slate-600 hover:border-slate-300 text-slate-600 dark:text-slate-300 text-sm font-semibold transition-colors cursor-pointer flex-shrink-0"
+                  className="w-full rounded-xl border-2 border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:border-slate-300 dark:border-slate-600 dark:text-slate-300 sm:w-auto sm:flex-shrink-0"
                 >
                   Cancel premium
                 </button>
               ) : (
                 <button
                   onClick={() => sub.openUpgrade()}
-                  className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-white text-sm font-semibold transition-colors cursor-pointer flex-shrink-0"
+                  className="w-full rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-amber-600 active:bg-amber-700 sm:w-auto sm:flex-shrink-0"
                 >
                   Go Premium
                 </button>
               )}
             </Card>
+          </motion.section>
+
+          {/* New feature shortcuts */}
+          <motion.section
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.04 }}
+            className="grid gap-3 sm:grid-cols-2"
+          >
+            <Card className="relative overflow-hidden p-5">
+              <div className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-amber-400/15 blur-2xl" />
+              <div className="relative">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                    <Sparkles className="h-5 w-5" />
+                  </span>
+                  <p className="text-caption text-amber-700 dark:text-amber-300">Naija identity</p>
+                </div>
+                <h2 className="mt-3 font-heading text-2xl text-slate-900 dark:text-white">
+                  {nickname}
+                </h2>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                  Your name updates as your accuracy and answer speed improve.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate('/')}
+                  className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-amber-700 hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200"
+                >
+                  Back to dashboard
+                </button>
+              </div>
+            </Card>
+
+            <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#07111f] p-5 text-white shadow-[0_24px_70px_-35px_rgba(2,6,23,0.9)]">
+              <div className="pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-amber-400/20 blur-3xl" />
+              <div className="relative">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-400/15 text-amber-300">
+                    <Swords className="h-5 w-5" />
+                  </span>
+                  <p className="text-xs font-bold uppercase tracking-widest text-amber-300/80">
+                    Apex Arena
+                  </p>
+                </div>
+                <h2 className="mt-3 font-heading text-2xl">Take it live</h2>
+                <p className="mt-1 text-sm text-white/55">
+                  Host a battle room or join one with a six-digit PIN.
+                </p>
+                <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+                  <button
+                    type="button"
+                    onClick={() => navigate('/arena')}
+                    className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-amber-400"
+                  >
+                    Host a room
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/arena/join')}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/5 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-white/10"
+                  >
+                    <KeyRound className="h-4 w-4" /> Join with PIN
+                  </button>
+                </div>
+              </div>
+            </div>
           </motion.section>
 
           {/* Stats */}
@@ -150,12 +226,12 @@ export default function ProfilePage() {
                   : 0;
                 return (
                   <div key={category.id} className="space-y-1">
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-slate-600 dark:text-slate-300 font-medium flex items-center gap-2">
+                    <div className="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:justify-between">
+                      <span className="flex items-center gap-2 font-medium text-slate-600 dark:text-slate-300">
                         <category.icon className="w-4 h-4 text-amber-500" />
                         {category.name}
                       </span>
-                      <span className="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
+                      <span className="text-xs tabular-nums text-slate-600 dark:text-slate-400">
                         {stat?.answered ? `${stat.answered} answered · ${mastery}%` : 'Not played'}
                       </span>
                     </div>

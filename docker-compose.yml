@@ -1,5 +1,14 @@
 version: '3.8'
 
+x-arena-env: &arena-env
+  DATABASE_URL: postgresql+asyncpg://postgres:postgres@db:5432/apex_quiz
+  REDIS_URL: redis://redis:6379/0
+  GEMINI_API_KEY: ${GEMINI_API_KEY}
+  SECRET_KEY: ${SECRET_KEY:-dev-secret-key-change-in-production}
+  DEBUG: "true"
+  ENVIRONMENT: development
+  ARENA_ENABLED: "true"
+
 services:
   app:
     build: .
@@ -12,12 +21,57 @@ services:
       - SECRET_KEY=${SECRET_KEY:-dev-secret-key-change-in-production}
       - DEBUG=true
       - ENVIRONMENT=development
+      - ARENA_ENABLED=false
     depends_on:
       - db
       - redis
     volumes:
       - .:/app
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # Arena processes run only with: docker compose --profile arena up
+  arena-api:
+    build: .
+    profiles: ["arena"]
+    ports:
+      - "8000:8000"
+    environment: *arena-env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+
+  arena-realtime:
+    build: .
+    profiles: ["arena"]
+    ports:
+      - "8001:8001"
+    environment: *arena-env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    command: uvicorn app.arena.realtime.app:app --host 0.0.0.0 --port 8001 --reload
+
+  arena-worker:
+    build: .
+    profiles: ["arena"]
+    environment: *arena-env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    command: python -m app.arena.workers.runner
 
   db:
     image: postgres:16-alpine

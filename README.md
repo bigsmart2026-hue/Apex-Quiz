@@ -19,6 +19,58 @@ function serves the API and the built Vite frontend.
 - **Caching**: Redis caching of structured PDF content (1-hour TTL); optional in production
 - **Rate Limiting**: Configurable per-user/IP rate limiting
 
+## Arena (in progress)
+
+Arena is the real-time competitive mode. It is built beside the legacy app and
+is disabled by default. The current milestone provides:
+
+- `ARENA_ENABLED` feature flag and Arena configuration limits
+- `/api/arena/v1/health` feature-status endpoint
+- Separate Arena quiz, version, question, answer-key, generation-job, usage, audit, room, participant, and event tables
+- Owner-scoped content APIs under `/api/arena/v1/quizzes`
+- Durable AI generation jobs for topic and PDF input, processed by a worker
+- Host library, AI generator, and draft editor pages under `/arena`
+- Room creation, six-digit PIN guest join, lobby presence, host controls, and room REST APIs under `/api/arena/v1/rooms`
+- Live question flow with server-timed questions, locked answers, reveal, speed-bonus scoring, and final standings
+- Finished-room results with standings, question recap, viewer answer recovery, and authenticated host results
+- Performance-based Naija nicknames (120 unique names) saved with Arena results and single-player profiles
+- Public, branded share cards for quiz and Arena results with PNG image export, native file sharing, copy-link fallback, and server-rendered personalized social previews
+- Host pause/resume with frozen timers, plus cancel-without-results for abandoned rooms
+- One-click rematches that create a fresh lobby with the same quiz, title, and gameplay settings
+- Versioned WebSocket room transport at `/ws/arena` with durable event replay and timer-driven auto-advance
+- Per-room database row locks with `SKIP LOCKED` keep auto-advance idempotent across realtime replicas
+- Worker-driven retention cleanup for room events, audit logs, and finished-room results
+- Host lobby, join, live battle, and results pages at `/arena`, `/arena/join`, `/arena/room/:roomId`, and `/arena/results/:roomId`
+- Separate realtime and worker entrypoints
+- Alembic migrations for Arena schema changes
+
+```bash
+# Apply migrations before starting Arena on PostgreSQL
+alembic upgrade head
+
+# Run the Arena processes locally
+docker compose --profile arena up arena-api arena-realtime arena-worker
+
+# Or run the API, realtime gateway, and generation worker directly
+uvicorn app.main:app --reload --port 8000
+uvicorn app.arena.realtime.app:app --reload --port 8001
+python -m app.arena.workers.runner
+
+# Repeatable REST + WebSocket smoke test against temporary SQLite servers
+python scripts/run_arena_ws_smoke.py
+```
+
+The frontend connects to the realtime gateway through `VITE_ARENA_WS_URL`
+(defaults to `ws://localhost:8001/ws/arena` in development).
+
+Published Arena versions are immutable. Editing a published quiz creates a new
+draft copy; publishing supersedes the previous current version. Rooms snapshot a
+published version at creation time. Answer keys are only returned by owner
+management routes; live room snapshots expose the open question and reveal only
+when the host or timer closes it. Answers are locked per player and per
+question, with correctness and points hidden until reveal. Legacy quiz, auth,
+subscription, and Firestore behavior is unchanged.
+
 ## Tech Stack
 
 | Layer | Technology |
@@ -102,6 +154,7 @@ Copy `.env.example` to `.env` and fill in local values. Never commit `.env`.
 | `TRUST_PROXY_HEADERS` | `false` | Set `true` only behind a trusted proxy (e.g. Vercel) |
 | `RATE_LIMIT_AUTH_REQUESTS` | `10` | Auth attempts allowed per window |
 | `RATE_LIMIT_AI_REQUESTS` | `20` | AI/PDF requests allowed per window |
+| `ARENA_ENABLED` | `false` | Enables Arena routes and realtime processes |
 | `GEMINI_API_KEY` | - | **Required** Google Gemini API key |
 | `GEMINI_FLASH_MODEL` | `gemini-3.6-flash` | Primary generation model |
 | `GEMINI_FALLBACK_MODELS` | `gemini-3.8-flash,gemini-3.5-flash` | Failover models |

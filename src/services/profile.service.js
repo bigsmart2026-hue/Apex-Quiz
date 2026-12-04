@@ -14,6 +14,7 @@ import {
   checkLevelUnlock,
 } from '../utils/progression';
 import { evaluateNewAchievements } from '../utils/achievements';
+import { getNaijaNickname } from '../utils/naijaNickname';
 
 // ---- Local-guest persistence (used when Firebase is not configured) ----
 const LOCAL_PROFILE_KEY = 'apex-quiz-local-profile';
@@ -79,6 +80,7 @@ function applyQuizToProfile(profile, user, category, params) {
       : 1;
 
   const accuracyPct = getAccuracy(score, total);
+  const nickname = getNaijaNickname({ accuracyPct, avgAnswerSec });
   const prevUnlockedLevel = profile.unlockedLevel || 1;
   const { canUnlock, nextLevel } = checkLevelUnlock(prevUnlockedLevel, accuracyPct);
   const levelCompleted = canUnlock && nextLevel !== null;
@@ -123,6 +125,7 @@ function applyQuizToProfile(profile, user, category, params) {
   const updated = {
     ...profile,
     displayName: user.displayName ?? profile.displayName,
+    nickname,
     xp: newXp,
     unlockedLevel: newUnlockedLevel,
     currentStreak: streak,
@@ -151,6 +154,7 @@ function applyQuizToProfile(profile, user, category, params) {
       streak,
       newAchievements,
       accuracyPct,
+      nickname,
       attemptId: `${user.uid}_${isDaily ? 'daily' : category.id}_${todayKey}`,
     },
   };
@@ -268,7 +272,12 @@ export async function recordQuizCompletion(user, category, params) {
     }
     const profile = readLocalProfile();
     const { updated, summary } = applyQuizToProfile(profile, user, category, params);
-    attempts[attemptId] = { createdAt: Date.now(), score: params.score, total: params.total };
+    attempts[attemptId] = {
+      createdAt: Date.now(),
+      score: params.score,
+      total: params.total,
+      nickname: summary.nickname,
+    };
     writeLocalAttempts(attempts);
     writeLocalProfile(updated);
     return summary;
@@ -313,6 +322,7 @@ export async function recordQuizCompletion(user, category, params) {
         : 1;
 
     const accuracyPct = getAccuracy(score, total);
+    const nickname = getNaijaNickname({ accuracyPct, avgAnswerSec });
     const prevUnlockedLevel = profile.unlockedLevel || 1;
     const { canUnlock, nextLevel } = checkLevelUnlock(prevUnlockedLevel, accuracyPct);
     const levelCompleted = canUnlock && nextLevel !== null;
@@ -362,6 +372,7 @@ export async function recordQuizCompletion(user, category, params) {
       score,
       total,
       accuracyPct,
+      nickname,
       xpGained,
       isDaily,
       isChallenge,
@@ -376,12 +387,14 @@ export async function recordQuizCompletion(user, category, params) {
         score,
         total,
         accuracyPct,
+        nickname,
         createdAt: serverTimestamp(),
       });
     }
 
     tx.set(userRef, {
       displayName: user.displayName,
+      nickname,
       xp: newXp,
       unlockedLevel: newUnlockedLevel,
       currentStreak: streak,
@@ -418,6 +431,7 @@ export async function recordQuizCompletion(user, category, params) {
       streak,
       newAchievements,
       accuracyPct,
+      nickname,
       attemptId,
     };
   });

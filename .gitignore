@@ -27,6 +27,7 @@ dist-ssr
 *.sw?
 dev_error.txt
 dev_output.txt
+dev_*.txt
 seed_error.txt
 
 # Python backend

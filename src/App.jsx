@@ -25,6 +25,13 @@ const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const ChallengesPage = lazy(() => import('./pages/ChallengesPage'));
 const CreateQuizPage = lazy(() => import('./pages/CreateQuizPage'));
 const PaymentCallbackPage = lazy(() => import('./pages/PaymentCallbackPage'));
+const SharedResultPage = lazy(() => import('./pages/SharedResultPage'));
+const ArenaPage = lazy(() => import('./pages/ArenaPage'));
+const ArenaCreatePage = lazy(() => import('./pages/ArenaCreatePage'));
+const ArenaEditorPage = lazy(() => import('./pages/ArenaEditorPage'));
+const ArenaJoinPage = lazy(() => import('./pages/ArenaJoinPage'));
+const ArenaRoomPage = lazy(() => import('./pages/ArenaRoomPage'));
+const ArenaResultsPage = lazy(() => import('./pages/ArenaResultsPage'));
 
 function PageLoader() {
   return (
@@ -98,6 +105,30 @@ export default function App() {
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
               <Route path="/payment/callback" element={<PaymentCallbackPage />} />
+              <Route
+                path="/share/:payload"
+                element={
+                  <PageTransition>
+                    <SharedResultPage />
+                  </PageTransition>
+                }
+              />
+              <Route
+                path="/arena/join"
+                element={
+                  <PageTransition>
+                    <ArenaJoinPage />
+                  </PageTransition>
+                }
+              />
+              <Route
+                path="/arena/room/:roomId"
+                element={
+                  <PageTransition>
+                    <ArenaRoomPage />
+                  </PageTransition>
+                }
+              />
 
               {/* Protected app routes */}
               <Route
@@ -166,6 +197,46 @@ export default function App() {
                   <ProtectedRoute>
                     <PageTransition>
                       <CreateQuizPage />
+                    </PageTransition>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/arena"
+                element={
+                  <ProtectedRoute>
+                    <PageTransition>
+                      <ArenaPage />
+                    </PageTransition>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/arena/create"
+                element={
+                  <ProtectedRoute>
+                    <PageTransition>
+                      <ArenaCreatePage />
+                    </PageTransition>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/arena/quiz/:quizId"
+                element={
+                  <ProtectedRoute>
+                    <PageTransition>
+                      <ArenaEditorPage />
+                    </PageTransition>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/arena/results/:roomId"
+                element={
+                  <ProtectedRoute>
+                    <PageTransition>
+                      <ArenaResultsPage />
                     </PageTransition>
                   </ProtectedRoute>
                 }

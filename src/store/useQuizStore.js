@@ -12,6 +12,7 @@ import { TIMER_DURATION, getQuizConfig } from '../utils/constants';
 import { shuffleArray, shuffleQuestionOptions } from '../utils/shuffleArray';
 import { toDateKey } from '../utils/dates';
 import { getAccuracy } from '../utils/progression';
+import { getNaijaNickname } from '../utils/naijaNickname';
 import { toast } from './useToastStore';
 import { useProfileStore } from './useProfileStore';
 import { getCategoryConfig } from '../config/categories';
@@ -226,6 +227,10 @@ const useQuizStore = create(
               completionSummary: {
                 xpGained: 0, level: null, leveledUp: false, streak: null,
                 newAchievements: [], accuracyPct: getAccuracy(finalScore, total),
+                nickname: getNaijaNickname({
+                  accuracyPct: getAccuracy(finalScore, total),
+                  avgAnswerSec,
+                }),
                 timeTakenMs, avgAnswerSec,
                 challenge: { ...challenge, won: myWon, opponentScore, myScore: finalScore },
               },
@@ -296,6 +301,10 @@ const useQuizStore = create(
             completionSummary: {
               xpGained: 0, level: null, leveledUp: false, streak: null,
               newAchievements: [], accuracyPct: getAccuracy(finalScore, total),
+              nickname: getNaijaNickname({
+                accuracyPct: getAccuracy(finalScore, total),
+                avgAnswerSec,
+              }),
               timeTakenMs, avgAnswerSec, totalAnswered: total, correctAnswers: finalScore,
               dateKey: toDateKey(),
               error: alreadyPlayed

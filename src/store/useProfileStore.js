@@ -60,6 +60,7 @@ export const useProfileStore = create((set, get) => ({
       correctAnswers: (profile.correctAnswers || 0) + (summary.correctAnswers || 0),
       bestScorePct: Math.max(profile.bestScorePct || 0, summary.accuracyPct || 0),
       lastPlayedDate: summary.dateKey,
+      nickname: summary.nickname || profile.nickname,
     };
     set({ profile: updated, levelInfo: computeLevelInfo(newUnlockedLevel, updated.xp) });
   },
