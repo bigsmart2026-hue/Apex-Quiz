@@ -150,16 +150,19 @@ def _upgrade_schema(sync_conn) -> None:
 
 
 async def init_db() -> None:
-    """Initialize database tables and apply idempotent schema upgrades.
+    """Initialize database tables and apply lightweight schema upgrades.
 
-    ``create_all`` only creates missing tables, and ``_upgrade_schema`` only
-    adds missing columns/indexes, so this is safe to run on every startup.
-    Alembic migrations remain available for controlled schema changes.
+    When Arena is enabled against PostgreSQL, schema changes are owned by
+    Alembic (run ``alembic upgrade head`` as a deploy step). SQLite remains on
+    ``create_all`` so local development and the existing test suite keep
+    working without a migration step.
     """
     if settings.ARENA_ENABLED and not _is_sqlite:
         logger.info(
-            "Arena enabled: applying idempotent PostgreSQL schema compatibility upgrades"
+            "Arena enabled: PostgreSQL schema is managed by Alembic; "
+            "skipping create_all"
         )
+        return
 
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)
