@@ -38,7 +38,7 @@ export default function Modal({ open, onClose, title, children }) {
             animate={{ scale: 1, y: 0, opacity: 1 }}
             exit={{ scale: 0.95, y: 12, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 300, damping: 26 }}
-            className="relative w-full max-w-md bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xl p-6"
+            className="relative w-full max-w-md bg-white dark:bg-slate-800 rounded-2xl border border-amber-300 dark:border-amber-400/40 shadow-xl p-6"
           >
             {title && (
               <h2 className="text-lg font-heading text-slate-900 dark:text-white mb-4">{title}</h2>

@@ -4,7 +4,7 @@
  */
 export default function StatCard({ label, value, icon, sub }) {
   return (
-    <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4 flex items-center gap-3">
+    <div className="bg-white dark:bg-slate-800 rounded-xl border border-amber-300 dark:border-amber-400/40 p-4 flex items-center gap-3">
       {icon && (
         <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-900/30 flex items-center justify-center text-amber-600 dark:text-amber-400 flex-shrink-0">
           {icon}

@@ -5,7 +5,7 @@ import { toDateKey } from '../utils/dates';
 import { getDailyChallenge, DAILY_QUESTION_COUNT } from '../utils/dailyChallenge';
 import useQuizStore from '../store/useQuizStore';
 import { useProfileStore } from '../store/useProfileStore';
-import Card from './ui/Card';
+import { ArenaDashboardCard } from './arena/ArenaDashboardCard';
 import Button from './ui/Button';
 
 export default function DailyChallengeCard({ completedToday = false, streak = 0 }) {
@@ -36,18 +36,17 @@ export default function DailyChallengeCard({ completedToday = false, streak = 0 
   };
 
   return (
-    <Card className="p-5 sm:p-6 relative overflow-hidden">
-      <div className="absolute -top-8 -right-8 w-32 h-32 rounded-full bg-amber-400/10 blur-2xl" aria-hidden="true" />
-      <div className="flex flex-col sm:flex-row sm:items-center gap-4 justify-between relative">
+    <ArenaDashboardCard accent="amber">
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center flex-shrink-0">
-            <Flame className="w-6 h-6 text-white" />
+          <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl border-2 border-amber-300 bg-amber-400 text-slate-950 shadow-[3px_3px_0_0_rgba(15,23,42,0.25)] dark:border-amber-400/40 dark:shadow-[3px_3px_0_0_rgba(0,0,0,0.4)]">
+            <Flame className="h-6 w-6" />
           </div>
           <div>
-            <p className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
+            <p className="text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
               Daily Challenge
             </p>
-            <h3 className="text-lg font-heading text-slate-900 dark:text-white">
+            <h3 className="font-heading text-lg text-slate-900 dark:text-white">
               {category.name}
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-400">
@@ -61,12 +60,13 @@ export default function DailyChallengeCard({ completedToday = false, streak = 0 
           onClick={handleStart}
           disabled={completedToday || loading}
           size="md"
+          className="w-full sm:w-auto"
         >
           {loading ? (
             <span className="flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Loading...</span>
           ) : completedToday ? 'Completed today' : 'Start Challenge'}
         </Button>
       </div>
-    </Card>
+    </ArenaDashboardCard>
   );
 }

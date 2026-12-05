@@ -1,7 +1,27 @@
 const KEY_PREFIX = 'apex-arena-session:';
+const GUEST_KEY = 'apex-arena-guest-id';
 
 function storageKey(roomId) {
   return `${KEY_PREFIX}${roomId}`;
+}
+
+/**
+ * Stable anonymous identity for guests so an event entry can be reclaimed
+ * after a refresh or reconnect. Never sent to other participants.
+ */
+export function getOrCreateGuestId() {
+  try {
+    const existing = localStorage.getItem(GUEST_KEY);
+    if (existing && existing.length >= 8) return existing;
+    const generated = (
+      globalThis.crypto?.randomUUID?.()
+      || `guest${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
+    ).replace(/[^a-zA-Z0-9]/g, '').slice(0, 32);
+    localStorage.setItem(GUEST_KEY, generated);
+    return generated;
+  } catch {
+    return `guest${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  }
 }
 
 export function saveArenaSession(session) {

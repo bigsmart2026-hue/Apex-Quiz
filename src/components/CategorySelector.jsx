@@ -7,14 +7,14 @@ import {
 } from 'lucide-react';
 import useQuizStore from '../store/useQuizStore';
 import { useProfileStore } from '../store/useProfileStore';
-import { useSubscriptionStore } from '../store/useSubscriptionStore';
 import Navbar from './Navbar';
 import LevelBadge from './LevelBadge';
 import DailyChallengeCard from './DailyChallengeCard';
 import Badge from './ui/Badge';
 import Button from './ui/Button';
-import StatCard from './ui/StatCard';
-import Card from './ui/Card';
+import {
+  ArenaDashboardActions, ArenaDashboardCard, ArenaStatCard,
+} from './arena/ArenaDashboardCard';
 import { categories } from '../utils/categories';
 import { getCategoryConfig } from '../config/categories';
 import { CATEGORY_LEVELS, MAX_CATEGORY_LEVEL } from '../config/levels';
@@ -22,6 +22,13 @@ import { hasCompletedDailyChallenge } from '../services/dailyChallenge.service';
 import { getCategoryProgress } from '../services/quiz/progressService';
 import { getAchievement } from '../utils/achievements';
 import { getNaijaNickname } from '../utils/naijaNickname';
+
+const CARD_ACCENTS = [
+  { bar: 'bg-amber-400', icon: 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300', progress: 'bg-amber-500' },
+  { bar: 'bg-slate-800 dark:bg-slate-300', icon: 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200', progress: 'bg-slate-800 dark:bg-slate-300' },
+  { bar: 'bg-amber-500', icon: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200', progress: 'bg-amber-600' },
+  { bar: 'bg-slate-600 dark:bg-slate-400', icon: 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300', progress: 'bg-slate-600 dark:bg-slate-400' },
+];
 
 export default function CategorySelector() {
   const navigate = useNavigate();
@@ -34,7 +41,6 @@ export default function CategorySelector() {
 
   const profile = useProfileStore((s) => s.profile);
   const levelInfo = useProfileStore((s) => s.levelInfo);
-  const questionLimit = useSubscriptionStore((s) => s.questionLimit);
 
   useEffect(() => {
     if (user) hasCompletedDailyChallenge(user.uid).then(setDailyDone).catch(() => {});
@@ -86,27 +92,31 @@ export default function CategorySelector() {
       icon: Gamepad2,
       onClick: scrollToCategories,
       accent: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
+      bar: 'bg-amber-400',
     },
     {
       label: 'Host Arena',
       hint: 'Open a live room',
       icon: Swords,
       onClick: () => navigate('/arena'),
-      accent: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
+      accent: 'bg-slate-900 text-amber-300 dark:bg-slate-700 dark:text-amber-300',
+      bar: 'bg-slate-900 dark:bg-slate-300',
     },
     {
       label: 'Join battle',
       hint: 'Enter a room PIN',
       icon: KeyRound,
       onClick: () => navigate('/arena/join'),
-      accent: 'bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300',
+      accent: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
+      bar: 'bg-amber-400',
     },
     {
       label: 'AI quiz',
       hint: 'From notes or a PDF',
       icon: FileUp,
       onClick: () => navigate('/create'),
-      accent: 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300',
+      accent: 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200',
+      bar: 'bg-slate-700 dark:bg-slate-300',
     },
   ];
 
@@ -120,9 +130,11 @@ export default function CategorySelector() {
           <motion.section
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
-            className="relative overflow-hidden rounded-3xl border border-amber-200/60 bg-gradient-to-br from-amber-50 via-white to-slate-50 p-5 shadow-sm dark:border-amber-500/20 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 sm:p-8"
+            className="relative overflow-hidden rounded-3xl border-2 border-amber-300 bg-white p-5 shadow-[8px_8px_0_0_#fbbf24] dark:border-amber-400/40 dark:bg-slate-900 dark:shadow-[8px_8px_0_0_rgba(245,158,11,0.35)] sm:p-8"
           >
-            <div className="pointer-events-none absolute -right-12 -top-16 h-52 w-52 rounded-full bg-amber-400/20 blur-3xl" />
+            <div className="pointer-events-none absolute inset-y-0 left-0 w-1.5 bg-amber-400" />
+            <div className="pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full border-[14px] border-amber-400/30" />
+            <div className="pointer-events-none absolute -bottom-8 right-24 h-20 w-20 rotate-12 border-2 border-amber-400/30 dark:border-white/10" />
             <div className="relative grid items-center gap-6 lg:grid-cols-[minmax(0,1fr)_auto]">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
@@ -165,13 +177,13 @@ export default function CategorySelector() {
                   <Badge variant="amber" icon={<Sparkles className="h-3.5 w-3.5" />} className="flex-shrink-0">
                     120 Naija names
                   </Badge>
-                  <Badge variant="emerald" icon={<Share2 className="h-3.5 w-3.5" />} className="flex-shrink-0">
+                  <Badge variant="slate" icon={<Share2 className="h-3.5 w-3.5" />} className="flex-shrink-0">
                     Share cards
                   </Badge>
                 </div>
               </div>
               {profile && (
-                <div className="justify-self-start rounded-2xl border border-white/60 bg-white/70 p-4 shadow-sm backdrop-blur dark:border-white/10 dark:bg-slate-900/50 lg:justify-self-end">
+                <div className="justify-self-start rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 shadow-[4px_4px_0_0_rgba(15,23,42,0.15)] dark:border-amber-400/40 dark:bg-slate-800 dark:shadow-[4px_4px_0_0_rgba(0,0,0,0.3)] lg:justify-self-end">
                   <LevelBadge
                     level={levelInfo.level}
                     name={levelInfo.name}
@@ -191,13 +203,14 @@ export default function CategorySelector() {
             transition={{ delay: 0.03 }}
             className="grid grid-cols-2 gap-3 lg:grid-cols-4"
           >
-            {quickActions.map(({ label, hint, icon: Icon, onClick, accent }) => (
+            {quickActions.map(({ label, hint, icon: Icon, onClick, accent, bar }) => (
               <button
                 key={label}
                 type="button"
                 onClick={onClick}
-                className="group flex flex-col items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-amber-300 hover:shadow-md dark:border-slate-700 dark:bg-slate-800 dark:hover:border-amber-500/50"
+                className="group relative flex flex-col items-start gap-3 overflow-hidden rounded-2xl border border-amber-300 bg-white p-4 pt-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-amber-400 hover:shadow-md dark:border-amber-400/40 dark:bg-slate-800 dark:hover:border-amber-400/60"
               >
+                <span className={`absolute inset-x-0 top-0 h-1 ${bar}`} />
                 <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${accent}`}>
                   <Icon className="h-5 w-5" />
                 </span>
@@ -220,64 +233,64 @@ export default function CategorySelector() {
             transition={{ delay: 0.04 }}
             className="grid gap-3 sm:grid-cols-2"
           >
-            <Card className="relative overflow-hidden p-5">
-              <div className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-amber-400/15 blur-2xl" />
-              <div className="relative">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
-                    <Sparkles className="h-5 w-5" />
-                  </span>
-                  <p className="text-caption text-amber-700 dark:text-amber-300">Your Naija identity</p>
-                </div>
-                <h2 className="mt-3 font-heading text-2xl text-slate-900 dark:text-white">
-                  {profile ? nickname : 'Earn your name'}
-                </h2>
-                <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                  {profile
-                    ? `Built from ${accuracy}% accuracy across ${profile.quizzesCompleted} completed quizzes.`
-                    : 'Finish your first quiz to unlock a performance-based Naija nickname.'}
-                </p>
+            <ArenaDashboardCard accent="amber">
+              <div className="flex items-center gap-2">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                  <Sparkles className="h-5 w-5" />
+                </span>
+                <p className="text-caption text-amber-700 dark:text-amber-300">Your Naija identity</p>
+              </div>
+              <h2 className="font-heading text-2xl text-slate-900 dark:text-white">
+                {profile ? nickname : 'Earn your name'}
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                {profile
+                  ? `Built from ${accuracy}% accuracy across ${profile.quizzesCompleted} completed quizzes.`
+                  : 'Finish your first quiz to unlock a performance-based Naija nickname.'}
+              </p>
+              <ArenaDashboardActions>
                 <button
                   type="button"
                   onClick={() => navigate('/profile')}
-                  className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-amber-700 hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200"
+                  className="inline-flex items-center gap-1 text-sm font-semibold text-amber-700 hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200"
                 >
                   View profile <ArrowUpRight className="h-4 w-4" />
                 </button>
-              </div>
-            </Card>
+              </ArenaDashboardActions>
+            </ArenaDashboardCard>
 
-            <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#07111f] p-5 text-white shadow-[0_24px_70px_-35px_rgba(2,6,23,0.9)]">
-              <div className="pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-amber-400/20 blur-3xl" />
-              <div className="pointer-events-none absolute -bottom-16 -left-10 h-40 w-40 rounded-full bg-emerald-400/10 blur-3xl" />
-              <div className="relative">
+            <div className="relative flex h-full flex-col overflow-hidden rounded-2xl border-2 border-amber-400/50 bg-[#07111f] text-white shadow-[8px_8px_0_0_rgba(245,158,11,0.35)]">
+              <div className="h-1.5 w-full bg-amber-400" />
+              <div className="flex flex-1 flex-col gap-4 p-5">
                 <div className="flex items-center gap-2">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-400/15 text-amber-300">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-400/30 bg-amber-400/15 text-amber-300">
                     <Crown className="h-5 w-5" />
                   </span>
                   <p className="text-xs font-bold uppercase tracking-widest text-amber-300/80">
                     Apex Arena
                   </p>
                 </div>
-                <h2 className="mt-3 font-heading text-2xl">Ready for a live battle?</h2>
-                <p className="mt-1 text-sm text-white/55">
+                <h2 className="font-heading text-2xl">Ready for a live battle?</h2>
+                <p className="text-sm text-white/55">
                   Host a room with a six-digit PIN or join friends already in the arena.
                 </p>
-                <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-                  <button
-                    type="button"
-                    onClick={() => navigate('/arena')}
-                    className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-amber-400"
-                  >
-                    Host a room
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/arena/join')}
-                    className="rounded-xl border border-white/20 bg-white/5 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-white/10"
-                  >
-                    Join with PIN
-                  </button>
+                <div className="mt-auto border-t border-dashed border-white/15 pt-3">
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <button
+                      type="button"
+                      onClick={() => navigate('/arena')}
+                      className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-amber-400"
+                    >
+                      Host a room
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/arena/join')}
+                      className="rounded-xl border border-white/20 bg-white/5 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-white/10"
+                    >
+                      Join with PIN
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -290,26 +303,30 @@ export default function CategorySelector() {
             transition={{ delay: 0.05 }}
             className="grid grid-cols-2 lg:grid-cols-4 gap-3"
           >
-            <StatCard
+            <ArenaStatCard
               label="Categories"
               value={categories.length}
-              icon={<Puzzle className="w-5 h-5" />}
+              icon={Puzzle}
               sub={`${MAX_CATEGORY_LEVEL} levels each`}
+              accent="amber"
             />
-            <StatCard
+            <ArenaStatCard
               label="Current streak"
               value={profile ? `${profile.currentStreak} days` : '—'}
-              icon={<Flame className="w-5 h-5" />}
+              icon={Flame}
+              accent="slate"
             />
-            <StatCard
+            <ArenaStatCard
               label="Quizzes completed"
               value={profile ? profile.quizzesCompleted : '—'}
-              icon={<Trophy className="w-5 h-5" />}
+              icon={Trophy}
+              accent="amber"
             />
-            <StatCard
+            <ArenaStatCard
               label="Best score"
               value={profile ? `${profile.bestScorePct}%` : '—'}
-              icon={<Zap className="w-5 h-5" />}
+              icon={Zap}
+              accent="slate"
             />
           </motion.div>
 
@@ -318,32 +335,11 @@ export default function CategorySelector() {
             <DailyChallengeCard completedToday={dailyDone} streak={profile?.currentStreak || 0} />
           </motion.div>
 
-          {/* AI quiz creation */}
-          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.12 }}>
-            <Card className="p-5 flex flex-col sm:flex-row items-center gap-4 bg-gradient-to-br from-amber-50 to-white dark:from-amber-900/20 dark:to-slate-800">
-              <div className="w-11 h-11 rounded-xl bg-amber-100 dark:bg-amber-900/40 flex items-center justify-center flex-shrink-0">
-                <FileUp className="w-5 h-5 text-amber-600 dark:text-amber-400" />
-              </div>
-              <div className="flex-1 text-center sm:text-left">
-                <p className="font-semibold text-slate-900 dark:text-white">Turn any PDF into a quiz</p>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Upload study notes and get AI-generated questions instantly — up to {questionLimit} per quiz on your plan.
-                </p>
-              </div>
-              <button
-                onClick={() => navigate('/create')}
-                className="w-full rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-amber-600 active:bg-amber-700 sm:w-auto sm:flex-shrink-0"
-              >
-                Create a quiz
-              </button>
-            </Card>
-          </motion.div>
-
           {/* Achievements preview */}
           {profile && achievementCount > 0 && (
             <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}>
-              <Card className="p-5">
-                <div className="flex items-center justify-between mb-3">
+              <ArenaDashboardCard accent="amber">
+                <div className="flex items-center justify-between">
                   <h2 className="font-heading text-slate-900 dark:text-white">Achievements</h2>
                   <button
                     onClick={() => navigate('/profile')}
@@ -368,7 +364,7 @@ export default function CategorySelector() {
                     );
                   })}
                 </div>
-              </Card>
+              </ArenaDashboardCard>
             </motion.div>
           )}
 
@@ -400,6 +396,7 @@ export default function CategorySelector() {
                 const config = getCategoryConfig(category.id);
                 const levelName = CATEGORY_LEVELS[currentLevel]?.name || 'Beginner';
                 const hasPlayed = catProgress && catProgress.totalQuestions > 0;
+                const accent = CARD_ACCENTS[index % CARD_ACCENTS.length];
 
                 return (
                   <motion.button
@@ -411,21 +408,20 @@ export default function CategorySelector() {
                     onMouseEnter={() => setHoveredId(category.id)}
                     onMouseLeave={() => setHoveredId(null)}
                     onClick={() => handleSelect(category)}
-                    className={`text-left p-4 sm:p-5 bg-white dark:bg-slate-800 rounded-2xl border-2 transition-all duration-200 cursor-pointer group relative ${
+                    className={`group relative cursor-pointer overflow-hidden rounded-2xl border-2 bg-white p-4 pt-5 text-left transition-all duration-200 dark:bg-slate-800 sm:p-5 sm:pt-6 ${
                       isHovered
-                        ? 'border-amber-400 shadow-lg shadow-amber-500/10 -translate-y-0.5'
-                        : 'border-slate-200 dark:border-slate-700 shadow-sm'
+                        ? '-translate-y-0.5 border-amber-400 shadow-lg shadow-amber-500/10'
+                        : 'border-amber-300 shadow-sm dark:border-amber-400/40'
                     }`}
                   >
-                    <div className="flex items-center gap-3 mb-3">
+                    <span className={`absolute inset-x-0 top-0 h-1.5 ${accent.bar}`} />
+                    <div className="flex items-center gap-3">
                       <div
-                        className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-200 ${
-                          isHovered
-                            ? 'bg-amber-100 dark:bg-amber-900/40 scale-105'
-                            : 'bg-amber-50 dark:bg-amber-900/20'
+                        className={`flex h-11 w-11 items-center justify-center rounded-xl transition-transform duration-200 ${accent.icon} ${
+                          isHovered ? 'scale-105' : ''
                         }`}
                       >
-                        <Icon className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+                        <Icon className="h-5 w-5" />
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="font-semibold text-slate-900 dark:text-white leading-tight truncate">
@@ -437,17 +433,17 @@ export default function CategorySelector() {
                       </div>
                     </div>
 
-                    <div className="space-y-2">
+                    <div className="mt-3 space-y-2 border-t border-dashed border-amber-300/70 pt-3 dark:border-amber-400/30">
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-slate-600 dark:text-slate-400 font-medium">Level {currentLevel}/{MAX_CATEGORY_LEVEL}</span>
-                        <span className={`font-semibold tabular-nums ${masteryPct >= 80 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-300'}`}>
+                        <span className={`font-semibold tabular-nums ${masteryPct >= 80 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-600 dark:text-slate-300'}`}>
                           {hasPlayed ? `${masteryPct}%` : 'New'}
                         </span>
                       </div>
                       <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden">
                         <div
                           className={`h-full rounded-full transition-all duration-500 ${
-                            masteryPct >= 80 ? 'bg-emerald-500' : 'bg-amber-500'
+                            masteryPct >= 80 ? 'bg-amber-500' : accent.progress
                           }`}
                           style={{ width: `${masteryPct}%` }}
                         />
@@ -459,7 +455,7 @@ export default function CategorySelector() {
                           return (
                             <div
                               key={lvl}
-                              className={`w-1.5 h-1.5 rounded-full ${unlocked ? 'bg-amber-500' : 'bg-slate-300 dark:bg-slate-600'}`}
+                              className={`w-1.5 h-1.5 rounded-full ${unlocked ? accent.progress : 'bg-slate-300 dark:bg-slate-600'}`}
                               title={unlocked ? `Level ${lvl} unlocked` : `Level ${lvl} locked`}
                             />
                           );
@@ -468,7 +464,7 @@ export default function CategorySelector() {
                     </div>
 
                     {isHovered && (
-                      <div className="absolute inset-0 rounded-2xl bg-amber-400/5 pointer-events-none" />
+                      <div className="pointer-events-none absolute inset-0 rounded-2xl bg-slate-900/[0.03] dark:bg-white/[0.03]" />
                     )}
                   </motion.button>
                 );

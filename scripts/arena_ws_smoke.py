@@ -250,6 +250,165 @@ async def run_smoke(api_base: str, ws_url: str) -> dict:
         assert new_room["status"] == "lobby"
         assert new_room["pin"] != room["pin"]
 
+        player_email = f"arena-event-{uuid.uuid4().hex[:10]}@example.com"
+        player_registered = await client.post(
+            f"{api_base}/auth/register",
+            json={
+                "email": player_email,
+                "password": "smokepassword123",
+                "full_name": "Event Player",
+            },
+        )
+        player_registered.raise_for_status()
+        player_auth = {
+            "Authorization": f"Bearer {player_registered.json()['data']['access_token']}"
+        }
+
+        event_created = await client.post(
+            f"{arena_base}/events",
+            headers=auth,
+            json={
+                "title": "Smoke Event Arena",
+                "description": "End-to-end event smoke",
+                "category": "Smoke",
+                "quiz_id": quiz_id,
+                "access_mode": "private",
+                "display_mode": "big_screen",
+                "settings": {
+                    "question_timer_seconds": 5,
+                    "auto_advance": False,
+                    "reveal_pause_seconds": 1,
+                    "question_count": 2,
+                    "answering_mode": "together",
+                },
+            },
+        )
+        event_created.raise_for_status()
+        event = event_created.json()["data"]
+        assert event["status"] == "draft"
+        assert event["invite_code"]
+
+        event_published = await client.post(
+            f"{arena_base}/events/{event['id']}/publish", headers=auth
+        )
+        event_published.raise_for_status()
+        event_publish = event_published.json()["data"]
+        event_room = event_publish["session"]["room"]
+        event_host_token = event_publish["session"]["participant_token"]
+        assert event_publish["event"]["status"] == "lobby"
+        assert event_publish["event"]["pin"] == event_room["pin"]
+        assert f"code={event['invite_code']}" in event_publish["event"]["join_path"]
+
+        bad_join = await client.post(
+            f"{arena_base}/rooms/join",
+            json={
+                "pin": event_room["pin"],
+                "display_name": "Wrong Code",
+                "role": "player",
+                "guest_id": f"guest{uuid.uuid4().hex}",
+                "invite_code": "WRONGCODE",
+            },
+        )
+        assert bad_join.status_code != 200
+
+        event_guest_id = f"guest{uuid.uuid4().hex}"
+        event_join = await client.post(
+            f"{arena_base}/rooms/join",
+            json={
+                "pin": event_room["pin"],
+                "display_name": "Event Player",
+                "role": "player",
+                "guest_id": event_guest_id,
+                "invite_code": event["invite_code"],
+            },
+        )
+        event_join.raise_for_status()
+        event_session = event_join.json()["data"]
+        event_guest_token = event_session["participant_token"]
+        event_participant_id = event_session["participant"]["id"]
+
+        event_rejoin = await client.post(
+            f"{arena_base}/rooms/join",
+            json={
+                "pin": event_room["pin"],
+                "display_name": "Event Player",
+                "role": "player",
+                "guest_id": event_guest_id,
+                "invite_code": event["invite_code"],
+            },
+        )
+        event_rejoin.raise_for_status()
+        assert (
+            event_rejoin.json()["data"]["participant"]["id"]
+            == event_participant_id
+        )
+
+        started_event = await client.post(
+            f"{arena_base}/rooms/{event_room['id']}/start",
+            headers=participant_headers(event_host_token),
+        )
+        started_event.raise_for_status()
+
+        for index in range(2):
+            await wait_for_question(
+                client, arena_base, event_room["id"], event_guest_token, index
+            )
+            answer = await client.post(
+                f"{arena_base}/rooms/{event_room['id']}/answers",
+                headers=participant_headers(event_guest_token),
+                json={"selected_option_id": "b"},
+            )
+            answer.raise_for_status()
+
+            revealed = await client.post(
+                f"{arena_base}/rooms/{event_room['id']}/reveal",
+                headers=participant_headers(event_host_token),
+            )
+            revealed.raise_for_status()
+
+            advanced = await client.post(
+                f"{arena_base}/rooms/{event_room['id']}/next",
+                headers=participant_headers(event_host_token),
+            )
+            advanced.raise_for_status()
+
+        event_deadline = time.monotonic() + 20
+        while time.monotonic() < event_deadline:
+            response = await client.get(
+                f"{arena_base}/rooms/{event_room['id']}",
+                headers=participant_headers(event_guest_token),
+            )
+            response.raise_for_status()
+            if response.json()["data"]["status"] == "ended":
+                break
+            await asyncio.sleep(0.4)
+        else:
+            raise RuntimeError("Event room did not finish")
+
+        claim = await client.post(
+            f"{arena_base}/events/{event['id']}/claim",
+            headers={**player_auth, **participant_headers(event_guest_token)},
+        )
+        claim.raise_for_status()
+        claim_data = claim.json()["data"]
+        assert claim_data["already_claimed"] is False
+        assert claim_data["xp_awarded"] > 0
+        assert claim_data["participant_id"] == event_participant_id
+
+        claim_again = await client.post(
+            f"{arena_base}/events/{event['id']}/claim",
+            headers={**player_auth, **participant_headers(event_guest_token)},
+        )
+        claim_again.raise_for_status()
+        assert claim_again.json()["data"]["already_claimed"] is True
+        assert claim_again.json()["data"]["xp_awarded"] == claim_data["xp_awarded"]
+
+        event_detail = await client.get(
+            f"{arena_base}/events/{event['id']}", headers=auth
+        )
+        event_detail.raise_for_status()
+        assert event_detail.json()["data"]["status"] == "ended"
+
         return {
             "room_id": room["id"],
             "pin": room["pin"],
@@ -259,6 +418,9 @@ async def run_smoke(api_base: str, ws_url: str) -> dict:
             "nickname": results["standings"][0]["nickname"],
             "rematch_room_id": new_room["id"],
             "rematch_pin": new_room["pin"],
+            "event_id": event["id"],
+            "event_pin": event_room["pin"],
+            "event_xp": claim_data["xp_awarded"],
         }
 
 

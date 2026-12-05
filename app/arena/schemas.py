@@ -137,7 +137,7 @@ class ArenaTopicGenerationRequest(BaseModel):
     title: Optional[str] = Field(default=None, max_length=120)
     subject: Optional[str] = Field(default=None, max_length=120)
     topic: str = Field(..., min_length=2, max_length=120)
-    question_count: int = Field(default=10, ge=1, le=50)
+    question_count: int = Field(default=20, ge=1, le=50)
     difficulty: ArenaDifficulty = "medium"
     question_types: list[ArenaQuestionType] = Field(default_factory=lambda: ["mcq"], min_length=1)
     auto_publish: bool = False

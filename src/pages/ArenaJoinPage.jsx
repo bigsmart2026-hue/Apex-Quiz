@@ -7,7 +7,7 @@ import Button from '../components/ui/Button';
 import { toast } from '../store/useToastStore';
 import useQuizStore from '../store/useQuizStore';
 import { arenaErrorMessage, joinArenaRoom } from '../services/backend/arenaService';
-import { saveArenaSession } from '../services/arenaSession';
+import { getOrCreateGuestId, saveArenaSession } from '../services/arenaSession';
 
 const ROLES = [
   {
@@ -29,16 +29,20 @@ export default function ArenaJoinPage() {
   const [searchParams] = useSearchParams();
   const user = useQuizStore((s) => s.user);
   const [pin, setPin] = useState(searchParams.get('pin') || '');
+  const [inviteCode, setInviteCode] = useState(searchParams.get('code') || '');
   const [displayName, setDisplayName] = useState(
     user?.displayName || user?.email?.split('@')[0] || '',
   );
   const [role, setRole] = useState('player');
+  const eventId = searchParams.get('event');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     const incomingPin = searchParams.get('pin');
     if (incomingPin) setPin(incomingPin);
+    const incomingCode = searchParams.get('code');
+    if (incomingCode) setInviteCode(incomingCode);
   }, [searchParams]);
 
   const handleSubmit = async (event) => {
@@ -59,6 +63,8 @@ export default function ArenaJoinPage() {
         pin: pin.trim(),
         display_name: displayName.trim(),
         role,
+        guest_id: getOrCreateGuestId(),
+        invite_code: inviteCode.trim() || undefined,
       });
       saveArenaSession(session);
       toast.success('You are in', `${session.room.title} · PIN ${session.room.pin}`);
@@ -94,17 +100,20 @@ export default function ArenaJoinPage() {
           className="w-full max-w-lg"
         >
           <Card className="overflow-hidden p-0">
-            <div className="relative overflow-hidden border-b border-amber-200/60 bg-gradient-to-br from-amber-50 via-white to-slate-50 p-6 dark:border-amber-500/20 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 sm:p-8">
-              <div className="absolute -right-12 -top-16 h-44 w-44 rounded-full bg-amber-400/20 blur-3xl" />
+            <div className="relative overflow-hidden border-b-2 border-dashed border-amber-400/40 bg-slate-900 p-6 text-white sm:p-8">
+              <div className="pointer-events-none absolute -right-10 -top-12 h-36 w-36 rounded-full border-[12px] border-amber-400/25" />
+              <div className="pointer-events-none absolute -bottom-8 right-16 h-16 w-16 rotate-12 border-2 border-white/10" />
               <div className="relative">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500 text-white shadow-sm">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-400 text-slate-900 shadow-sm">
                   <KeyRound className="h-6 w-6" />
                 </div>
-                <h1 className="mt-5 text-3xl text-slate-900 dark:text-white">
+                <h1 className="mt-5 text-3xl text-white">
                   Enter the arena
                 </h1>
-                <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-                  No account needed. Ask the host for the six-digit PIN.
+                <p className="mt-2 text-sm text-slate-300">
+                  {eventId
+                    ? 'You are joining an event. Enter the PIN and invite code from the host.'
+                    : 'No account needed. Ask the host for the six-digit PIN.'}
                 </p>
               </div>
             </div>
@@ -122,6 +131,20 @@ export default function ArenaJoinPage() {
                   autoComplete="one-time-code"
                   placeholder="123456"
                   className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-center text-2xl font-semibold tracking-[0.35em] text-slate-900 outline-none transition focus:border-amber-400 focus:ring-2 focus:ring-amber-500/30 dark:border-slate-600 dark:bg-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="arena-invite" className="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  Invite code <span className="font-normal text-slate-400">(private events only)</span>
+                </label>
+                <input
+                  id="arena-invite"
+                  value={inviteCode}
+                  onChange={(event) => setInviteCode(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16))}
+                  autoComplete="off"
+                  placeholder="Optional"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-center text-sm font-semibold tracking-[0.2em] text-slate-900 outline-none transition focus:border-amber-400 focus:ring-2 focus:ring-amber-500/30 dark:border-slate-600 dark:bg-slate-900 dark:text-white"
                 />
               </div>
 

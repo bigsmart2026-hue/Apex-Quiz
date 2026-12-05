@@ -2,13 +2,16 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
-  Copy, FilePlus2, KeyRound, Library, Pencil, Plus, Radio, RefreshCw, Rocket, Swords, Trash2, TriangleAlert, Trophy,
+  CalendarDays, Copy, FilePlus2, KeyRound, Library, Pencil, Plus, Radio, RefreshCw, Rocket, Swords, Trash2, TriangleAlert, Trophy,
 } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import EmptyState from '../components/ui/EmptyState';
+import {
+  ArenaDashboardActions, ArenaDashboardCard, ArenaStatCard,
+} from '../components/arena/ArenaDashboardCard';
 import { toast } from '../store/useToastStore';
 import {
   arenaErrorMessage, createArenaQuiz, createArenaRoom, deleteArenaQuiz, duplicateArenaQuiz,
@@ -17,16 +20,16 @@ import {
 import { saveArenaSession } from '../services/arenaSession';
 
 const STATUS = {
-  draft: { label: 'Draft', variant: 'amber' },
-  published: { label: 'Published', variant: 'emerald' },
-  archived: { label: 'Archived', variant: 'slate' },
+  draft: { label: 'Draft', variant: 'amber', accent: 'amber' },
+  published: { label: 'Published', variant: 'emerald', accent: 'emerald' },
+  archived: { label: 'Archived', variant: 'slate', accent: 'slate' },
 };
 
 const ROOM_STATUS = {
-  lobby: { label: 'Lobby', variant: 'sky' },
-  active: { label: 'Live', variant: 'emerald' },
-  ended: { label: 'Ended', variant: 'slate' },
-  cancelled: { label: 'Cancelled', variant: 'rose' },
+  lobby: { label: 'Lobby', variant: 'sky', accent: 'sky' },
+  active: { label: 'Live', variant: 'emerald', accent: 'emerald' },
+  ended: { label: 'Ended', variant: 'slate', accent: 'slate' },
+  cancelled: { label: 'Cancelled', variant: 'rose', accent: 'rose' },
 };
 
 const FILTERS = [
@@ -166,9 +169,11 @@ export default function ArenaPage() {
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.25 }}
-          className="relative overflow-hidden rounded-3xl border border-amber-200/60 dark:border-amber-500/20 bg-gradient-to-br from-amber-50 via-white to-slate-50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 p-5 sm:p-8"
+          className="relative overflow-hidden rounded-3xl border-2 border-amber-300 bg-white p-5 shadow-[8px_8px_0_0_#fbbf24] dark:border-amber-400/40 dark:bg-slate-900 dark:shadow-[8px_8px_0_0_rgba(245,158,11,0.35)] sm:p-8"
         >
-          <div className="absolute -right-10 -top-12 h-48 w-48 rounded-full bg-amber-400/20 blur-3xl" />
+          <div className="pointer-events-none absolute inset-y-0 left-0 w-1.5 bg-amber-400" />
+          <div className="pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full border-[14px] border-amber-400/30" />
+          <div className="pointer-events-none absolute -bottom-8 right-24 h-20 w-20 rotate-12 border-2 border-amber-400/30 dark:border-white/10" />
           <div className="relative flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-caption text-amber-700 dark:text-amber-300">
@@ -191,6 +196,14 @@ export default function ArenaPage() {
                 className="w-full sm:w-auto"
               >
                 Join with PIN
+              </Button>
+              <Button
+                variant="outline"
+                icon={<CalendarDays className="w-4 h-4" />}
+                onClick={() => navigate('/arena/events')}
+                className="w-full sm:w-auto"
+              >
+                Event Arena
               </Button>
               <Button
                 variant="outline"
@@ -223,19 +236,17 @@ export default function ArenaPage() {
 
         <section className="grid grid-cols-3 gap-2 sm:gap-3">
           {[
-            { label: 'Drafts in progress', value: drafts.length, icon: Pencil },
-            { label: 'Published sets', value: published.length, icon: Rocket },
-            { label: 'Total quizzes', value: quizzes.length, icon: Library },
-          ].map(({ label, value, icon: Icon }) => (
-            <Card key={label} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-3 sm:p-4">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 sm:h-10 sm:w-10">
-                <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xl font-semibold leading-none text-slate-900 dark:text-white sm:text-2xl">{value}</p>
-                <p className="mt-1 text-[11px] leading-tight text-slate-500 dark:text-slate-400 sm:text-xs">{label}</p>
-              </div>
-            </Card>
+            { label: 'Drafts in progress', value: drafts.length, icon: Pencil, accent: 'amber' },
+            { label: 'Published sets', value: published.length, icon: Rocket, accent: 'emerald' },
+            { label: 'Total quizzes', value: quizzes.length, icon: Library, accent: 'sky' },
+          ].map(({ label, value, icon, accent }) => (
+            <ArenaStatCard
+              key={label}
+              icon={icon}
+              label={label}
+              value={value}
+              accent={accent}
+            />
           ))}
         </section>
 
@@ -249,7 +260,7 @@ export default function ArenaPage() {
               {hostedRooms.map((room) => {
                 const status = ROOM_STATUS[room.status] || ROOM_STATUS.ended;
                 return (
-                  <Card key={room.id} className="flex flex-col gap-3 p-4">
+                  <ArenaDashboardCard key={room.id} accent={status.accent}>
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
@@ -264,16 +275,18 @@ export default function ArenaPage() {
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {formatDate(room.ended_at || room.created_at)}
                     </p>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      icon={<Trophy className="h-3.5 w-3.5" />}
-                      onClick={() => navigate(`/arena/results/${room.id}`)}
-                      className="w-full sm:w-auto"
-                    >
-                      View results
-                    </Button>
-                  </Card>
+                    <ArenaDashboardActions>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        icon={<Trophy className="h-3.5 w-3.5" />}
+                        onClick={() => navigate(`/arena/results/${room.id}`)}
+                        className="w-full sm:w-auto"
+                      >
+                        View results
+                      </Button>
+                    </ArenaDashboardActions>
+                  </ArenaDashboardCard>
                 );
               })}
             </div>
@@ -335,7 +348,7 @@ export default function ArenaPage() {
               const busy = busyId === quiz.id;
               return (
                 <motion.div key={quiz.id} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-                  <Card className="flex h-full flex-col gap-4 p-4 sm:p-5">
+                  <ArenaDashboardCard accent={status.accent}>
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <Link
@@ -368,7 +381,7 @@ export default function ArenaPage() {
                       </span>
                     </div>
 
-                    <div className="mt-auto flex flex-wrap gap-2">
+                    <ArenaDashboardActions>
                       {quiz.current_version_id && (
                         <Button
                           size="sm"
@@ -394,8 +407,8 @@ export default function ArenaPage() {
                       <Button size="sm" variant="ghost" icon={<Trash2 className="w-3.5 h-3.5" />} onClick={() => handleDelete(quiz)} disabled={busy}>
                         {quiz.current_version_id ? 'Archive' : 'Delete'}
                       </Button>
-                    </div>
-                  </Card>
+                    </ArenaDashboardActions>
+                  </ArenaDashboardCard>
                 </motion.div>
               );
             })}

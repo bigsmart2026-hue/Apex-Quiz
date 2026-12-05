@@ -26,6 +26,7 @@ from app.arena.room_schemas import (
     ArenaGameplayReveal,
     ArenaParticipantResponse,
     ArenaRoomCreateRequest,
+    ArenaRoomEventInfo,
     ArenaRoomHostResponse,
     ArenaRoomJoinRequest,
     ArenaRoomListResponse,
@@ -348,6 +349,9 @@ async def room_snapshot(
                         submitted_at=answer.submitted_at,
                     )
 
+    event_meta = (room.settings or {}).get("event")
+    event_info = ArenaRoomEventInfo(**event_meta) if event_meta else None
+
     return ArenaRoomResponse(
         id=room.id,
         pin=room.pin,
@@ -366,6 +370,7 @@ async def room_snapshot(
             id=host.id if host else room.host_user_id,
             display_name=host.display_name if host else "Host",
         ),
+        event=event_info,
         participants=[_serialize_participant(item) for item in participants],
         question=question_data,
         reveal=reveal_data,
@@ -431,6 +436,8 @@ async def create_room(
     session: AsyncSession,
     host: User,
     request: ArenaRoomCreateRequest,
+    *,
+    event_config: Optional[dict] = None,
 ) -> tuple[ArenaRoom, ArenaParticipant, ArenaRoomResponse]:
     quiz = await session.get(ArenaQuiz, request.quiz_id)
     if quiz is None or quiz.owner_id != host.id:
@@ -444,47 +451,79 @@ async def create_room(
     if version is None or version.status != "published":
         raise _conflict("The published quiz version is unavailable")
 
-    active_result = await session.execute(
-        select(func.count())
-        .select_from(ArenaRoom)
-        .where(
-            ArenaRoom.host_user_id == host.id,
-            ArenaRoom.status.in_(ACTIVE_ROOM_STATUSES),
+    if event_config is None:
+        active_result = await session.execute(
+            select(func.count())
+            .select_from(ArenaRoom)
+            .where(
+                ArenaRoom.host_user_id == host.id,
+                ArenaRoom.status.in_(ACTIVE_ROOM_STATUSES),
+            )
         )
+        if int(active_result.scalar_one() or 0) >= room_limit_for(host):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=ErrorDetail(
+                    code=ErrorCode.TIER_LIMIT_EXCEEDED,
+                    message=(
+                        "Your plan allows at most "
+                        f"{room_limit_for(host)} active Arena rooms"
+                    ),
+                    recoverable=True,
+                ).model_dump(),
+            )
+
+    event_meta: Optional[dict] = None
+    if event_config is not None:
+        event_meta = {
+            "event_id": event_config.get("event_id"),
+            "title": event_config.get("event_title") or event_config.get("title"),
+            "description": event_config.get("event_description"),
+            "category": event_config.get("event_category"),
+            "logo_url": event_config.get("event_logo_url"),
+            "banner_url": event_config.get("event_banner_url"),
+            "display_mode": event_config.get("display_mode") or "full",
+            "access_mode": event_config.get("access_mode") or "public",
+            "invite_required": bool(event_config.get("invite_required")),
+        }
+
+    title = (event_config or {}).get("title") or quiz.title
+    total_questions = version.question_count
+    if event_config and event_config.get("total_questions"):
+        total_questions = max(
+            1, min(int(event_config["total_questions"]), version.question_count)
+        )
+    max_players = (
+        int(event_config.get("max_players") or max_players_for(host))
+        if event_config
+        else max_players_for(host)
     )
-    if int(active_result.scalar_one() or 0) >= room_limit_for(host):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=ErrorDetail(
-                code=ErrorCode.TIER_LIMIT_EXCEEDED,
-                message=(
-                    "Your plan allows at most "
-                    f"{room_limit_for(host)} active Arena rooms"
-                ),
-                recoverable=True,
-            ).model_dump(),
-        )
+
+    room_settings = {
+        "question_timer_seconds": request.question_timer_seconds,
+        "auto_advance": request.auto_advance,
+        "reveal_pause_seconds": request.reveal_pause_seconds,
+        "allow_late_join": request.allow_late_join,
+        "late_join_cutoff_pct": request.late_join_cutoff_pct,
+        "time_multiplier_pct": int(request.time_multiplier_pct),
+        "max_players": max_players,
+        "max_spectators": settings.ARENA_MAX_SPECTATORS,
+    }
+    if event_meta is not None:
+        room_settings["event"] = event_meta
 
     room = ArenaRoom(
         quiz_id=quiz.id,
         version_id=version.id,
         host_user_id=host.id,
         pin=await _generate_pin(session),
-        title=quiz.title,
+        title=title[:120],
         mode=request.mode,
         status="lobby",
-        settings={
-            "question_timer_seconds": request.question_timer_seconds,
-            "auto_advance": request.auto_advance,
-            "reveal_pause_seconds": request.reveal_pause_seconds,
-            "allow_late_join": request.allow_late_join,
-            "late_join_cutoff_pct": request.late_join_cutoff_pct,
-            "time_multiplier_pct": int(request.time_multiplier_pct),
-            "max_players": max_players_for(host),
-            "max_spectators": settings.ARENA_MAX_SPECTATORS,
-        },
+        phase="lobby",
+        settings=room_settings,
         lobby_locked=False,
-        total_questions=version.question_count,
+        total_questions=total_questions,
     )
     session.add(room)
     await session.flush()
@@ -624,6 +663,16 @@ async def join_room(
             if progress > config["late_join_cutoff_pct"]:
                 raise _conflict("The late-join cutoff has passed")
 
+    if room.mode == "event":
+        from app.arena.services import events as event_service
+
+        event = await event_service.event_for_room(session, room.id)
+        if event is not None and event.access_mode == "private":
+            provided = (request.invite_code or "").strip().upper()
+            expected = (event.invite_code or "").upper()
+            if not provided or provided != expected:
+                raise _forbidden("A valid event invite code is required")
+
     existing: Optional[ArenaParticipant] = None
     if user is not None:
         existing_result = await session.execute(
@@ -633,6 +682,16 @@ async def join_room(
             )
         )
         existing = existing_result.scalars().first()
+    if existing is None and request.guest_id:
+        guest_result = await session.execute(
+            select(ArenaParticipant).where(
+                ArenaParticipant.room_id == room.id,
+                ArenaParticipant.guest_id == request.guest_id,
+            )
+        )
+        existing = guest_result.scalars().first()
+        if existing is not None and user is not None and existing.user_id is None:
+            existing.user_id = user.id
 
     if existing is not None:
         if existing.status == "kicked":
@@ -649,6 +708,8 @@ async def join_room(
         existing.status = "connected"
         existing.last_seen_at = _utcnow()
         existing.disconnected_at = None
+        if request.guest_id and not existing.guest_id:
+            existing.guest_id = request.guest_id
         session.add(existing)
         await session.flush()
         snapshot = await room_snapshot(session, room)
@@ -675,6 +736,7 @@ async def join_room(
     participant = ArenaParticipant(
         room_id=room.id,
         user_id=user.id if user is not None else None,
+        guest_id=request.guest_id,
         display_name=request.display_name,
         role=request.role,
         status="connected",
@@ -1077,6 +1139,7 @@ def ws_ticket_for(participant: ArenaParticipant) -> ArenaRoomTicketResponse:
         room_id=participant.room_id,
         role=participant.role,
         display_name=participant.display_name,
+        guest_id=participant.guest_id,
     )
     return ArenaRoomTicketResponse(
         ws_ticket=ticket,

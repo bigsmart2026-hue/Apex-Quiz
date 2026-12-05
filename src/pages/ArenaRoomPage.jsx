@@ -14,6 +14,7 @@ import {
   Medal,
   Pause,
   Play,
+  QrCode,
   Radio,
   RefreshCw,
   Settings2,
@@ -29,12 +30,17 @@ import {
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
+import JoinQrModal from '../components/arena/JoinQrModal';
 import { toast } from '../store/useToastStore';
+import useQuizStore from '../store/useQuizStore';
+import { useProfileStore } from '../store/useProfileStore';
+import { recordArenaCompletion } from '../services/profile.service';
 import { useArenaSocket } from '../hooks/useArenaSocket';
 import { clearArenaSession, loadArenaSession, saveArenaSession } from '../services/arenaSession';
 import {
   arenaErrorMessage,
   cancelArenaRoom,
+  claimArenaEventResult,
   endArenaRoom,
   getArenaRoom,
   getArenaRoomResults,
@@ -98,23 +104,39 @@ function MissingSession() {
 export default function ArenaRoomPage() {
   const { roomId } = useParams();
   const navigate = useNavigate();
+  const user = useQuizStore((s) => s.user);
   const session = useMemo(() => loadArenaSession(roomId), [roomId]);
   const [room, setRoom] = useState(session?.room || null);
   const [participant, setParticipant] = useState(session?.participant || null);
   const [settingsDraft, setSettingsDraft] = useState(null);
   const [busy, setBusy] = useState(null);
   const [copyState, setCopyState] = useState('idle');
+  const [qrOpen, setQrOpen] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [selectedOption, setSelectedOption] = useState(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [results, setResults] = useState(null);
   const [resultsError, setResultsError] = useState(null);
   const snapshotAtRef = useRef(Date.now());
+  const arenaXpRoomRef = useRef(null);
 
   const participantToken = session?.participantToken;
   const isHost = participant?.role === 'host';
   const isPlayer = participant?.role === 'player';
   const isSpectator = participant?.role === 'spectator';
+  const eventInfo = room?.event || null;
+  const isEventRoom = room?.mode === 'event' || Boolean(eventInfo);
+  const isBigScreen = eventInfo?.display_mode === 'big_screen';
+  const canShareQr = Boolean(
+    isHost
+    && room?.pin
+    && !(isEventRoom && eventInfo?.invite_required),
+  );
+  const roomJoinUrl = canShareQr
+    ? `${window.location.origin}/arena/join?pin=${room.pin}${
+      eventInfo?.event_id ? `&event=${eventInfo.event_id}` : ''
+    }`
+    : '';
 
   const applySnapshot = useCallback((snapshot) => {
     if (!snapshot) return;
@@ -227,6 +249,69 @@ export default function ArenaRoomPage() {
       cancelled = true;
     };
   }, [participantToken, room?.status, roomId]);
+
+  useEffect(() => {
+    if (!results || room?.status !== 'ended') return;
+    if (participant?.role !== 'player' || !user?.uid) return;
+    if (arenaXpRoomRef.current === roomId) return;
+
+    const standing = results.standings?.find(
+      (item) => item.participant_id === participant.id,
+    );
+    if (!standing) return;
+
+    const total = results.total_questions || 0;
+    const score = standing.correct_count || 0;
+    const avgAnswerSec = standing.answered_count
+      ? standing.total_time_ms / standing.answered_count / 1000
+      : 0;
+    const isEvent = room?.mode === 'event';
+
+    arenaXpRoomRef.current = roomId;
+
+    const award = (xpOverride) => recordArenaCompletion(user, {
+      roomId,
+      title: results.title,
+      score,
+      total,
+      avgAnswerSec,
+      isEvent,
+      xpOverride,
+    })
+      .then((summary) => {
+        if (summary?.alreadyRecorded) return;
+        useProfileStore.getState().applyCompletion(summary);
+        if (summary?.xpGained > 0) {
+          toast.success('Arena XP earned', `+${summary.xpGained} XP`);
+        }
+      })
+      .catch((err) => {
+        arenaXpRoomRef.current = null;
+        console.error('[arena] xp award failed:', err);
+      });
+
+    const eventId = room?.event?.event_id;
+    if (isEvent && eventId) {
+      claimArenaEventResult(eventId, participantToken)
+        .then((claim) => award(claim?.xp_awarded))
+        .catch((err) => {
+          arenaXpRoomRef.current = null;
+          console.error('[arena] event result claim failed:', err);
+        });
+    } else {
+      award(null);
+    }
+  }, [
+    participant?.id,
+    participant?.role,
+    participantToken,
+    results,
+    room?.event?.event_id,
+    room?.mode,
+    room?.status,
+    roomId,
+    user,
+  ]);
 
   if (!session) return <MissingSession />;
 
@@ -482,11 +567,11 @@ export default function ArenaRoomPage() {
     <div className="min-h-screen">
       <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-3 py-4 sm:px-6">
         <Link
-          to={isHost ? '/arena' : '/arena/join'}
+          to={isHost ? (isEventRoom ? '/arena/events' : '/arena') : '/arena/join'}
           className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 transition-colors hover:text-amber-600 dark:text-slate-300 dark:hover:text-amber-300"
         >
           <ArrowLeft className="h-4 w-4" />
-          {isHost ? 'Arena home' : 'Join another'}
+          {isHost ? (isEventRoom ? 'Event Arena' : 'Arena home') : 'Join another'}
         </Link>
         <div className="flex items-center gap-3">
           <span className={`inline-flex items-center gap-1.5 text-xs font-semibold ${connection.className}`}>
@@ -509,26 +594,50 @@ export default function ArenaRoomPage() {
         <motion.section
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="relative overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-800 sm:p-7"
+          className="relative overflow-hidden rounded-3xl border border-amber-300 bg-white p-5 shadow-sm dark:border-amber-400/40 dark:bg-slate-800 sm:p-7"
         >
+          {eventInfo?.banner_url && (
+            <img
+              src={eventInfo.banner_url}
+              alt=""
+              className="absolute inset-0 h-full w-full object-cover opacity-15 dark:opacity-10"
+            />
+          )}
           <div className="absolute -right-16 -top-20 h-56 w-56 rounded-full bg-amber-400/15 blur-3xl" />
           <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={status.variant}>{status.label}</Badge>
+                {isEventRoom && <Badge variant="sky">Event</Badge>}
+                {eventInfo?.invite_required && <Badge variant="slate">Invite only</Badge>}
                 <span className="text-xs text-slate-500 dark:text-slate-400">
                   {room.total_questions} questions · v{room.version_number}
                 </span>
               </div>
-              <h1 className="mt-3 truncate text-3xl text-slate-900 dark:text-white sm:text-4xl">
-                {room.title}
-              </h1>
+              <div className="mt-3 flex items-center gap-3">
+                {eventInfo?.logo_url && (
+                  <img
+                    src={eventInfo.logo_url}
+                    alt=""
+                    className="h-11 w-11 flex-shrink-0 rounded-xl object-cover shadow-sm"
+                  />
+                )}
+                <h1 className="truncate text-3xl text-slate-900 dark:text-white sm:text-4xl">
+                  {eventInfo?.title || room.title}
+                </h1>
+              </div>
               <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
                 Hosted by {room.host.display_name}
+                {eventInfo?.category ? ` · ${eventInfo.category}` : ''}
               </p>
+              {eventInfo?.description && (
+                <p className="mt-2 max-w-2xl text-sm text-slate-600 dark:text-slate-300">
+                  {eventInfo.description}
+                </p>
+              )}
             </div>
 
-            <div className="flex items-center gap-3 rounded-2xl border border-amber-200/70 bg-amber-50/80 px-4 py-3 dark:border-amber-500/20 dark:bg-amber-900/20">
+            <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200/70 bg-amber-50/80 px-4 py-3 dark:border-amber-500/20 dark:bg-amber-900/20">
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-700/80 dark:text-amber-300/80">
                   Room PIN
@@ -545,6 +654,16 @@ export default function ArenaRoomPage() {
               >
                 {copyState === 'copied' ? 'Copied' : 'Copy'}
               </Button>
+              {canShareQr && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  icon={<QrCode className="h-3.5 w-3.5" />}
+                  onClick={() => setQrOpen(true)}
+                >
+                  QR
+                </Button>
+              )}
             </div>
           </div>
         </motion.section>
@@ -591,7 +710,9 @@ export default function ArenaRoomPage() {
                         : `${remainingSeconds ?? 0}s`}
                   </span>
                 </div>
-                <h2 className="mt-4 text-xl font-semibold leading-snug text-slate-900 dark:text-white sm:text-2xl">
+                <h2 className={`mt-4 font-semibold leading-snug text-slate-900 dark:text-white ${
+                  isBigScreen ? 'text-2xl sm:text-4xl' : 'text-xl sm:text-2xl'
+                }`}>
                   {room.question.prompt}
                 </h2>
               </div>
@@ -628,7 +749,9 @@ export default function ArenaRoomPage() {
                       <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-white/80 text-xs font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
                         {String.fromCharCode(65 + index)}
                       </span>
-                      <span className="min-w-0 flex-1 text-sm font-medium">{option.text}</span>
+                      <span className={`min-w-0 flex-1 font-medium ${isBigScreen ? 'text-base sm:text-lg' : 'text-sm'}`}>
+                        {option.text}
+                      </span>
                       {correct && <Check className="h-4 w-4 flex-shrink-0" />}
                       {wrongChoice && <X className="h-4 w-4 flex-shrink-0" />}
                     </button>
@@ -1188,6 +1311,15 @@ export default function ArenaRoomPage() {
             )}
           </div>
         </div>
+
+        <JoinQrModal
+          open={qrOpen && canShareQr}
+          onClose={() => setQrOpen(false)}
+          title={eventInfo?.title || room.title || 'Join room'}
+          value={roomJoinUrl}
+          pin={room.pin}
+          description="Scan with a phone camera, or copy the link to invite players."
+        />
       </main>
     </div>
   );

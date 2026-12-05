@@ -212,6 +212,7 @@ class ArenaParticipant(SQLModel, table=True):
     __tablename__ = "arena_participants"
     __table_args__ = (
         UniqueConstraint("room_id", "user_id", name="uq_arena_participants_room_user"),
+        UniqueConstraint("room_id", "guest_id", name="uq_arena_participants_room_guest"),
         Index(
             "ix_arena_participants_room_role_status",
             "room_id",
@@ -226,6 +227,7 @@ class ArenaParticipant(SQLModel, table=True):
     user_id: Optional[uuid.UUID] = Field(
         default=None, foreign_key="users.id", index=True
     )
+    guest_id: Optional[str] = Field(default=None, sa_column=Column(String(64)))
     display_name: str = Field(sa_column=Column(String(32), nullable=False))
     nickname: Optional[str] = Field(default=None, sa_column=Column(String(32)))
     role: str = Field(default="player", sa_column=Column(String(16), nullable=False))
@@ -320,6 +322,78 @@ class ArenaAuditLog(SQLModel, table=True):
     created_at: datetime = Field(default_factory=_utcnow, sa_column=Column(DateTime, nullable=False))
 
 
+class ArenaEventDefinition(SQLModel, table=True):
+    """A host-organized Event Arena competition built on an Arena room.
+
+    This is deliberately separate from :class:`ArenaEvent`, which is the
+    append-only realtime room event log. An event definition stores the
+    organizer-facing metadata and configuration; publishing it creates a
+    regular :class:`ArenaRoom` so the existing competition engine is reused.
+    """
+
+    __tablename__ = "arena_event_definitions"
+    __table_args__ = (
+        Index("ix_arena_event_definitions_host_status", "host_user_id", "status"),
+        Index("ix_arena_event_definitions_quiz", "quiz_id"),
+        Index("ix_arena_event_definitions_room", "room_id", unique=True),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    host_user_id: uuid.UUID = Field(foreign_key="users.id", index=True)
+    quiz_id: uuid.UUID = Field(foreign_key="arena_quizzes.id", index=True)
+    version_id: Optional[uuid.UUID] = Field(
+        default=None, foreign_key="arena_quiz_versions.id", index=True
+    )
+    room_id: Optional[uuid.UUID] = Field(
+        default=None, foreign_key="arena_rooms.id", index=True
+    )
+    title: str = Field(sa_column=Column(String(120), nullable=False))
+    description: Optional[str] = Field(default=None, sa_column=Column(Text))
+    category: Optional[str] = Field(default=None, sa_column=Column(String(60)))
+    logo_url: Optional[str] = Field(default=None, sa_column=Column(String(500)))
+    banner_url: Optional[str] = Field(default=None, sa_column=Column(String(500)))
+    access_mode: str = Field(
+        default="public", sa_column=Column(String(16), nullable=False, default="public")
+    )
+    invite_code: Optional[str] = Field(default=None, sa_column=Column(String(32)))
+    display_mode: str = Field(
+        default="full", sa_column=Column(String(16), nullable=False, default="full")
+    )
+    status: str = Field(
+        default="draft", sa_column=Column(String(16), nullable=False, default="draft")
+    )
+    settings: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    created_at: datetime = Field(
+        default_factory=_utcnow, sa_column=Column(DateTime, nullable=False)
+    )
+    updated_at: datetime = Field(
+        default_factory=_utcnow, sa_column=Column(DateTime, nullable=False)
+    )
+    published_at: Optional[datetime] = Field(default=None, sa_column=Column(DateTime))
+    ended_at: Optional[datetime] = Field(default=None, sa_column=Column(DateTime))
+
+
+class ArenaResultClaim(SQLModel, table=True):
+    """Idempotent link between a guest event participant and an Apex account."""
+
+    __tablename__ = "arena_result_claims"
+    __table_args__ = (
+        UniqueConstraint("participant_id", name="uq_arena_result_claims_participant"),
+        Index("ix_arena_result_claims_user", "user_id"),
+    )
+
+    participant_id: uuid.UUID = Field(
+        foreign_key="arena_participants.id", primary_key=True
+    )
+    user_id: uuid.UUID = Field(foreign_key="users.id", index=True)
+    xp_awarded: int = Field(
+        default=0, sa_column=Column(Integer, nullable=False, default=0)
+    )
+    created_at: datetime = Field(
+        default_factory=_utcnow, sa_column=Column(DateTime, nullable=False)
+    )
+
+
 __all__ = [
     "ArenaQuiz",
     "ArenaQuizVersion",
@@ -332,4 +406,6 @@ __all__ = [
     "ArenaAnswer",
     "ArenaEvent",
     "ArenaAuditLog",
+    "ArenaEventDefinition",
+    "ArenaResultClaim",
 ]

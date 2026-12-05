@@ -11,7 +11,7 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import { auth } from '../services/firebase.config';
-import { apiFetch, clearBackendSession } from '../services/backend/apiClient';
+import { apiFetch, clearBackendSession, ensureBackendSession } from '../services/backend/apiClient';
 import useQuizStore from '../store/useQuizStore';
 import { getAuthErrorMessage, shouldUseRedirectFlow } from '../utils/authErrors';
 
@@ -118,6 +118,12 @@ export function useFirebaseAuth() {
       if (firebaseUser) {
         clearRedirectPending();
         login(toAppUser(firebaseUser));
+        // Establish the backend account immediately after sign-in so every
+        // Google/email user is registered and synced without waiting for the
+        // first authenticated API call.
+        ensureBackendSession().catch((err) => {
+          console.error('Backend account sync failed:', err);
+        });
       } else {
         clearBackendSession();
         logout();

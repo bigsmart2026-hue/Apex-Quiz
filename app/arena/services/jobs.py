@@ -196,7 +196,7 @@ async def _run_generation(
     payload = job.payload or {}
     difficulty = payload.get("difficulty", "medium")
     question_types = payload.get("question_types") or ["mcq"]
-    question_count = int(payload.get("question_count") or 10)
+    question_count = int(payload.get("question_count") or 20)
     tier = "premium" if owner.is_paid else "free"
 
     if job.type == "pdf":

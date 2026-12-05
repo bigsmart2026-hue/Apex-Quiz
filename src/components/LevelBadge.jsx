@@ -31,7 +31,7 @@ export default function LevelBadge({ level, name, description, compact = false }
 
   return (
     <div className="flex items-center gap-3">
-      <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white flex items-center justify-center shadow-sm flex-shrink-0">
+      <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl border-2 border-amber-300 bg-amber-400 text-slate-950 shadow-[3px_3px_0_0_rgba(15,23,42,0.25)] dark:border-amber-400/40 dark:shadow-[3px_3px_0_0_rgba(0,0,0,0.4)]">
         <Icon className="w-6 h-6" />
       </div>
       <div className="min-w-0">

@@ -636,7 +636,7 @@ export default function CreateQuizPage() {
                     {visibleQuestions.map((q, i) => (
                       <details
                         key={q.id}
-                        className="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden"
+                        className="rounded-xl border border-amber-300 dark:border-amber-400/40 overflow-hidden"
                       >
                         <summary className="px-4 py-3 text-sm font-medium text-slate-900 dark:text-white cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/40 list-none flex items-center gap-2">
                           <span className="text-slate-400 tabular-nums">{i + 1}.</span>

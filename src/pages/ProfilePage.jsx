@@ -53,7 +53,7 @@ export default function ProfilePage() {
           <motion.section
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
-            className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-6 sm:p-8"
+            className="bg-white dark:bg-slate-800 rounded-2xl border border-amber-300 dark:border-amber-400/40 p-6 sm:p-8"
           >
             <div className="flex flex-col sm:flex-row items-center gap-5">
               <Avatar src={user?.photoURL} name={user?.displayName} size={72} />

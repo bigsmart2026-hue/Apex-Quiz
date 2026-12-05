@@ -32,6 +32,8 @@ const ArenaEditorPage = lazy(() => import('./pages/ArenaEditorPage'));
 const ArenaJoinPage = lazy(() => import('./pages/ArenaJoinPage'));
 const ArenaRoomPage = lazy(() => import('./pages/ArenaRoomPage'));
 const ArenaResultsPage = lazy(() => import('./pages/ArenaResultsPage'));
+const EventArenaPage = lazy(() => import('./pages/EventArenaPage'));
+const EventArenaEditorPage = lazy(() => import('./pages/EventArenaEditorPage'));
 
 function PageLoader() {
   return (
@@ -53,6 +55,12 @@ export default function App() {
   const tier = useSubscriptionStore((s) => s.tier);
   const backendAvailable = useSubscriptionStore((s) => s.backendAvailable);
   const { loading: authLoading } = useFirebaseAuth();
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('dark', theme === 'dark');
+    root.style.colorScheme = theme;
+  }, [theme]);
 
   // No auto-guest login — real Firebase auth handles it via useFirebaseAuth hook
   useEffect(() => {
@@ -237,6 +245,36 @@ export default function App() {
                   <ProtectedRoute>
                     <PageTransition>
                       <ArenaResultsPage />
+                    </PageTransition>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/arena/events"
+                element={
+                  <ProtectedRoute>
+                    <PageTransition>
+                      <EventArenaPage />
+                    </PageTransition>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/arena/events/new"
+                element={
+                  <ProtectedRoute>
+                    <PageTransition>
+                      <EventArenaEditorPage />
+                    </PageTransition>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/arena/events/:eventId"
+                element={
+                  <ProtectedRoute>
+                    <PageTransition>
+                      <EventArenaEditorPage />
                     </PageTransition>
                   </ProtectedRoute>
                 }

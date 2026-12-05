@@ -11,11 +11,13 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator
 
 
-ArenaRoomMode = Literal["live"]
+ArenaRoomMode = Literal["live", "event"]
 ArenaRoomRole = Literal["host", "player", "spectator"]
 ArenaRoomStatus = Literal["lobby", "live", "paused", "ended", "cancelled"]
 ArenaRoomPhase = Literal["lobby", "question", "reveal", "ended"]
 ArenaTimeMultiplier = Literal[0, 25, 50]
+ArenaDisplayMode = Literal["full", "big_screen"]
+ArenaAccessMode = Literal["public", "private"]
 
 
 class ArenaRoomSettingsResponse(BaseModel):
@@ -62,6 +64,8 @@ class ArenaRoomJoinRequest(BaseModel):
     pin: str = Field(..., min_length=4, max_length=12)
     display_name: str = Field(..., min_length=2, max_length=24)
     role: Literal["player", "spectator"] = "player"
+    guest_id: Optional[str] = Field(default=None, min_length=8, max_length=64)
+    invite_code: Optional[str] = Field(default=None, max_length=32)
 
     @field_validator("pin")
     @classmethod
@@ -163,6 +167,20 @@ class ArenaRoomHostResponse(BaseModel):
     display_name: str
 
 
+class ArenaRoomEventInfo(BaseModel):
+    """Safe event metadata attached to an event-backed room snapshot."""
+
+    event_id: Optional[str] = None
+    title: Optional[str] = None
+    description: Optional[str] = None
+    category: Optional[str] = None
+    logo_url: Optional[str] = None
+    banner_url: Optional[str] = None
+    display_mode: ArenaDisplayMode = "full"
+    access_mode: ArenaAccessMode = "public"
+    invite_required: bool = False
+
+
 class ArenaRoomResponse(BaseModel):
     """Realtime-safe room snapshot. Never includes questions or answer keys."""
 
@@ -180,6 +198,7 @@ class ArenaRoomResponse(BaseModel):
     lobby_locked: bool
     settings: ArenaRoomSettingsResponse
     host: ArenaRoomHostResponse
+    event: Optional[ArenaRoomEventInfo] = None
     participants: list[ArenaParticipantResponse]
     question: Optional[ArenaGameplayQuestion] = None
     reveal: Optional[ArenaGameplayReveal] = None
@@ -295,6 +314,8 @@ __all__ = [
     "ArenaRoomStatus",
     "ArenaRoomPhase",
     "ArenaTimeMultiplier",
+    "ArenaDisplayMode",
+    "ArenaAccessMode",
     "ArenaRoomSettingsResponse",
     "ArenaRoomCreateRequest",
     "ArenaRoomSettingsUpdateRequest",
@@ -307,6 +328,7 @@ __all__ = [
     "ArenaAnswerState",
     "ArenaParticipantResponse",
     "ArenaRoomHostResponse",
+    "ArenaRoomEventInfo",
     "ArenaRoomResponse",
     "ArenaRoomSessionResponse",
     "ArenaRoomTicketResponse",

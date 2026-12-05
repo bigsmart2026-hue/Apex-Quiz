@@ -158,7 +158,7 @@ export default function QuizPage() {
 
           {!isLoading && questions.length > 0 && <TimerBar timer={timer} />}
 
-          <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-6 sm:p-8 shadow-sm">
+          <div className="bg-white dark:bg-slate-800 rounded-2xl border border-amber-300 dark:border-amber-400/40 p-6 sm:p-8 shadow-sm">
             {isLoading ? (
               <div className="space-y-6">
                 <div className="text-center space-y-2">

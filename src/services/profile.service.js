@@ -70,7 +70,7 @@ const publicProfileFields = (profile) => ({
 });
 
 function applyQuizToProfile(profile, user, category, params) {
-  const { score, total, avgAnswerSec, isDaily = false, isChallenge = false, wonChallenge = false } = params;
+  const { score, total, avgAnswerSec, isDaily = false, isChallenge = false, wonChallenge = false, xpOverride = null } = params;
   const todayKey = toDateKey();
 
   const streak = profile.lastPlayedDate === todayKey
@@ -86,7 +86,9 @@ function applyQuizToProfile(profile, user, category, params) {
   const levelCompleted = canUnlock && nextLevel !== null;
   const newUnlockedLevel = levelCompleted ? nextLevel : prevUnlockedLevel;
 
-  const xpGained = computeQuizXp({ score, total, isDaily, streak, avgAnswerSec, levelCompleted });
+  const xpGained = Number.isFinite(xpOverride)
+    ? Math.max(0, Math.round(xpOverride))
+    : computeQuizXp({ score, total, isDaily, streak, avgAnswerSec, levelCompleted });
   const prevLevel = getLevel(profile.xp);
   const newXp = profile.xp + xpGained;
   const newLevel = getLevel(newXp);
@@ -434,6 +436,129 @@ export async function recordQuizCompletion(user, category, params) {
       nickname,
       attemptId,
     };
+  });
+}
+
+/**
+ * Awards profile XP for a finished Arena or Event Arena game.
+ *
+ * XP is recorded at most once per room (or event room) per account, so a player
+ * can safely revisit the results screen without farming XP. Pass `xpOverride`
+ * to use the server-authoritative XP returned by an Event Arena result claim.
+ *
+ * @param {{ uid: string, displayName: string }} user
+ * @param {{ roomId: string, title?: string, score: number, total: number,
+ *           avgAnswerSec?: number, isEvent?: boolean, xpOverride?: number }} params
+ */
+export async function recordArenaCompletion(user, params) {
+  const {
+    roomId,
+    title,
+    score,
+    total,
+    avgAnswerSec = 0,
+    isEvent = false,
+    xpOverride = null,
+  } = params;
+
+  if (!user?.uid || !roomId || total <= 0) {
+    return { alreadyRecorded: true, xpGained: 0 };
+  }
+
+  const attemptId = `${user.uid}_${isEvent ? 'event' : 'arena'}_${roomId}`;
+  const category = {
+    id: isEvent ? 'event-arena' : 'arena',
+    name: title || (isEvent ? 'Event Arena' : 'Arena'),
+  };
+  const completionParams = { score, total, avgAnswerSec, isEvent, xpOverride };
+  const summaryExtras = { totalAnswered: total, correctAnswers: score, dateKey: toDateKey() };
+
+  if (!db) {
+    const attempts = readLocalAttempts();
+    if (attempts[attemptId]) {
+      return { alreadyRecorded: true, xpGained: 0 };
+    }
+    const profile = readLocalProfile();
+    const { updated, summary } = applyQuizToProfile(profile, user, category, completionParams);
+    attempts[attemptId] = {
+      createdAt: Date.now(),
+      score,
+      total,
+      nickname: summary.nickname,
+      gameType: isEvent ? 'event' : 'arena',
+      roomId,
+    };
+    writeLocalAttempts(attempts);
+    writeLocalProfile(updated);
+    return { ...summary, ...summaryExtras, alreadyRecorded: false };
+  }
+
+  const userRef = doc(db, USERS_COLLECTION, user.uid);
+  const attemptRef = doc(collection(db, ATTEMPTS_COLLECTION), attemptId);
+  const publicRef = doc(db, PUBLIC_PROFILES_COLLECTION, user.uid);
+
+  return runTransaction(db, async (tx) => {
+    const existingAttempt = await tx.get(attemptRef);
+    if (existingAttempt.exists()) {
+      return { alreadyRecorded: true, xpGained: 0 };
+    }
+
+    const userSnap = await tx.get(userRef);
+    const publicSnap = await tx.get(publicRef);
+    const profile = userSnap.exists()
+      ? { ...DEFAULT_PROFILE, ...userSnap.data() }
+      : { ...DEFAULT_PROFILE, displayName: user.displayName };
+    const publicProfile = publicSnap.exists() ? publicSnap.data() : {};
+
+    const { updated, summary } = applyQuizToProfile(profile, user, category, completionParams);
+
+    tx.set(attemptRef, {
+      userId: user.uid,
+      displayName: user.displayName,
+      categoryId: category.id,
+      categoryName: category.name,
+      score,
+      total,
+      accuracyPct: summary.accuracyPct,
+      nickname: summary.nickname,
+      xpGained: summary.xpGained,
+      isDaily: false,
+      isChallenge: false,
+      gameType: isEvent ? 'event' : 'arena',
+      roomId,
+      createdAt: serverTimestamp(),
+    });
+
+    tx.set(userRef, {
+      displayName: user.displayName,
+      nickname: updated.nickname,
+      xp: updated.xp,
+      unlockedLevel: updated.unlockedLevel,
+      currentStreak: updated.currentStreak,
+      longestStreak: updated.longestStreak,
+      lastPlayedDate: updated.lastPlayedDate,
+      quizzesCompleted: updated.quizzesCompleted,
+      questionsAnswered: updated.questionsAnswered,
+      correctAnswers: updated.correctAnswers,
+      bestScorePct: updated.bestScorePct,
+      weeklyXp: updated.weeklyXp,
+      weekStart: updated.weekStart,
+      achievements: updated.achievements,
+      categoryStats: updated.categoryStats,
+      updatedAt: serverTimestamp(),
+    }, { merge: true });
+
+    tx.set(publicRef, {
+      displayName: user.displayName,
+      photoURL: profile.photoURL ?? null,
+      xp: updated.xp,
+      weeklyXp: updated.weeklyXp,
+      isPremium: publicProfile.isPremium === true,
+      lastSeen: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }, { merge: true });
+
+    return { ...summary, ...summaryExtras, alreadyRecorded: false };
   });
 }
 

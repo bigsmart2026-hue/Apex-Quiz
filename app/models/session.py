@@ -60,6 +60,7 @@ _ARENA_ROOM_COLUMNS = {
 
 _ARENA_PARTICIPANT_COLUMNS = {
     "nickname": "VARCHAR(32)",
+    "guest_id": "VARCHAR(64)",
 }
 
 

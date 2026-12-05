@@ -20,13 +20,13 @@ from fastapi import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.upload_utils import read_upload_limited
-from app.arena import room_schemas, schemas
+from app.arena import event_schemas, room_schemas, schemas
 from app.arena.deps import (
     get_arena_participant,
     require_arena_enabled,
     require_arena_host,
 )
-from app.arena.services import content, gameplay, jobs, results, rooms
+from app.arena.services import content, events, gameplay, jobs, results, rooms
 from app.arena.services.tokens import create_participant_token
 from app.auth.dependencies import (
     get_current_user,
@@ -48,6 +48,11 @@ content_router = APIRouter(
     dependencies=[Depends(require_arena_enabled)],
 )
 room_router = APIRouter(
+    prefix="/arena/v1",
+    tags=["arena"],
+    dependencies=[Depends(require_arena_enabled)],
+)
+event_router = APIRouter(
     prefix="/arena/v1",
     tags=["arena"],
     dependencies=[Depends(require_arena_enabled)],
@@ -118,7 +123,7 @@ async def arena_health() -> schemas.ArenaHealthResponse:
 )
 async def generate_from_pdf(
     file: UploadFile = File(...),
-    question_count: int = Form(default=10, ge=1, le=50),
+    question_count: int = Form(default=20, ge=1, le=50),
     difficulty: Optional[str] = Form(default="medium"),
     question_types: Optional[str] = Form(default=None),
     title: Optional[str] = Form(default=None),
@@ -365,6 +370,7 @@ def _session_response(
         room_id=participant.room_id,
         role=participant.role,
         display_name=participant.display_name,
+        guest_id=participant.guest_id,
     )
     return room_schemas.ArenaRoomSessionResponse(
         room=snapshot,
@@ -689,4 +695,146 @@ async def leave_room(
     )
 
 
-__all__ = ["router", "content_router", "room_router"]
+@event_router.get(
+    "/events",
+    response_model=SuccessResponse[event_schemas.ArenaEventListResponse],
+)
+async def list_events(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    status_filter: Optional[str] = Query(default=None, alias="status"),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """List the caller's Event Arena definitions."""
+    allowed = {"draft", "published", "lobby", "live", "paused", "ended", "cancelled"}
+    if status_filter and status_filter not in allowed:
+        raise _validation_error(
+            "status must be draft, published, lobby, live, paused, ended, or cancelled",
+            "status",
+        )
+    result = await events.list_events(
+        session, user, limit=limit, offset=offset, status_filter=status_filter
+    )
+    return SuccessResponse(data=result)
+
+
+@event_router.post(
+    "/events",
+    response_model=SuccessResponse[event_schemas.ArenaEventDetail],
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_event(
+    request: event_schemas.ArenaEventCreateRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Create a draft Event Arena definition from an owned quiz."""
+    result = await events.create_event(session, user, request)
+    return SuccessResponse(data=result, message="Event created")
+
+
+@event_router.get(
+    "/events/{event_id}",
+    response_model=SuccessResponse[event_schemas.ArenaEventDetail],
+)
+async def get_event(
+    event_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Get an event definition owned by the caller."""
+    result = await events.get_event(session, user, event_id)
+    return SuccessResponse(data=result)
+
+
+@event_router.patch(
+    "/events/{event_id}",
+    response_model=SuccessResponse[event_schemas.ArenaEventDetail],
+)
+async def update_event(
+    event_id: uuid.UUID,
+    request: event_schemas.ArenaEventUpdateRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Update event metadata or competition settings before it starts."""
+    result = await events.update_event(session, user, event_id, request)
+    return SuccessResponse(data=result, message="Event updated")
+
+
+@event_router.delete(
+    "/events/{event_id}",
+    response_model=SuccessResponse[dict],
+)
+async def delete_event(
+    event_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Delete an unpublished event definition."""
+    result = await events.delete_event(session, user, event_id)
+    return SuccessResponse(data={"status": result}, message="Event deleted")
+
+
+@event_router.post(
+    "/events/{event_id}/publish",
+    response_model=SuccessResponse[event_schemas.ArenaEventPublishResponse],
+    status_code=status.HTTP_201_CREATED,
+)
+async def publish_event(
+    event_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Publish an event into a lobby room and return the host session."""
+    event, _room, _participant, session_data = await events.publish_event(
+        session, user, event_id
+    )
+    detail = await events.get_event(session, user, event.id)
+    return SuccessResponse(
+        data=event_schemas.ArenaEventPublishResponse(
+            event=detail, session=session_data
+        ),
+        message="Event published",
+    )
+
+
+@event_router.post(
+    "/events/{event_id}/claim",
+    response_model=SuccessResponse[event_schemas.ArenaEventClaimResponse],
+)
+async def claim_event_result(
+    event_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    participant=Depends(get_arena_participant),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Link a guest event entry to the caller and award XP once."""
+    event = await events.event_for_room(session, participant.room_id)
+    if event is None or event.id != event_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Event not found for this participant",
+        )
+    claim, result_payload, already_claimed = await events.claim_result(
+        session, user, event, participant
+    )
+    return SuccessResponse(
+        data=event_schemas.ArenaEventClaimResponse(
+            claimed=True,
+            already_claimed=already_claimed,
+            xp_awarded=claim.xp_awarded,
+            event_title=event.title,
+            participant_id=participant.id,
+            results=result_payload,
+        ),
+        message=(
+            "Event result already claimed"
+            if already_claimed
+            else "Event result claimed"
+        ),
+    )
+
+
+__all__ = ["router", "content_router", "room_router", "event_router"]

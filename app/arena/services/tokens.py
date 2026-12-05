@@ -22,6 +22,7 @@ class ArenaTokenPayload(BaseModel):
     room_id: uuid.UUID
     role: str
     display_name: str = ""
+    guest_id: Optional[str] = None
     exp: int
     iat: int
     iss: str = ""
@@ -47,6 +48,7 @@ def create_participant_token(
     room_id: uuid.UUID,
     role: str,
     display_name: str,
+    guest_id: Optional[str] = None,
     expires_delta: Optional[timedelta] = None,
 ) -> str:
     """Create the long-lived token used for room REST actions."""
@@ -59,6 +61,7 @@ def create_participant_token(
             "room_id": str(room_id),
             "role": role,
             "display_name": display_name,
+            "guest_id": guest_id,
             "type": PARTICIPANT_TOKEN_TYPE,
         },
         expires,
@@ -71,6 +74,7 @@ def create_ws_ticket(
     room_id: uuid.UUID,
     role: str,
     display_name: str,
+    guest_id: Optional[str] = None,
     expires_delta: Optional[timedelta] = None,
 ) -> str:
     """Create a short-lived ticket for the WebSocket handshake."""
@@ -83,6 +87,7 @@ def create_ws_ticket(
             "room_id": str(room_id),
             "role": role,
             "display_name": display_name,
+            "guest_id": guest_id,
             "type": WS_TICKET_TYPE,
         },
         expires,

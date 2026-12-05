@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Trophy, Swords, Bell, Check, ChevronRight, FilePlus2, LogOut, Menu, X, Zap } from 'lucide-react';
+import { Trophy, Swords, Bell, CalendarDays, Check, ChevronRight, LogOut, Menu, X, Zap } from 'lucide-react';
 import useQuizStore from '../store/useQuizStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { useFirebaseAuth } from '../hooks/useFirebaseAuth';
@@ -14,8 +14,8 @@ import Avatar from './ui/Avatar';
 import Badge from './ui/Badge';
 
 const NAV_LINKS = [
-  { to: '/create', label: 'Create', title: 'Create a quiz from PDF or text', icon: FilePlus2 },
   { to: '/arena', label: 'Arena', title: 'Apex Arena host mode', icon: Zap },
+  { to: '/arena/events', label: 'Events', title: 'APEX Event Arena', icon: CalendarDays },
   { to: '/leaderboard', label: 'Leaderboard', title: 'Leaderboard', icon: Trophy, leaderboardOnly: true },
   { to: '/challenges', label: 'Challenges', title: 'Friend challenges', icon: Swords },
 ];
@@ -182,7 +182,7 @@ export default function Navbar({ showLeaderboard = true }) {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -8, scale: 0.95 }}
                   transition={{ duration: 0.15 }}
-                  className="fixed inset-x-3 top-20 z-50 max-h-[70vh] overflow-y-auto rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:max-h-96 sm:w-80"
+                  className="fixed inset-x-3 top-20 z-50 max-h-[70vh] overflow-y-auto rounded-xl bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-400/40 shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:max-h-96 sm:w-80"
                 >
                   <div className="p-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
                     <span className="text-sm font-semibold text-slate-900 dark:text-white">Notifications</span>
@@ -327,7 +327,7 @@ export default function Navbar({ showLeaderboard = true }) {
                 </div>
               )}
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {links.map(({ to, label, icon: Icon }) => (
                   <Link
                     key={to}

@@ -14,6 +14,7 @@ api_router.include_router(study_aids.router)
 api_router.include_router(arena.router)
 api_router.include_router(arena.content_router)
 api_router.include_router(arena.room_router)
+api_router.include_router(arena.event_router)
 
 
 @api_router.get("/")

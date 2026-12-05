@@ -33,7 +33,7 @@ export default class ErrorBoundary extends Component {
       
       return (
         <div className="min-h-screen flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-8 text-center space-y-4 shadow-sm">
+          <div className="w-full max-w-md bg-white dark:bg-slate-800 rounded-2xl border border-amber-300 dark:border-amber-400/40 p-8 text-center space-y-4 shadow-sm">
             <h1 className="text-2xl font-heading text-slate-900 dark:text-white">
               Something went wrong
             </h1>

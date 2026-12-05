@@ -271,6 +271,51 @@ export async function leaveArenaRoom(roomId, participantToken) {
   return unwrap(response);
 }
 
+export async function listArenaEvents({ limit = 20, offset = 0, status } = {}) {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (status) params.set('status', status);
+  const response = await apiFetch(`${BASE}/events?${params.toString()}`);
+  return unwrap(response);
+}
+
+export async function createArenaEvent(payload) {
+  const response = await apiFetch(`${BASE}/events`, { method: 'POST', json: payload });
+  return unwrap(response);
+}
+
+export async function getArenaEvent(eventId) {
+  const response = await apiFetch(`${BASE}/events/${eventId}`);
+  return unwrap(response);
+}
+
+export async function updateArenaEvent(eventId, payload) {
+  const response = await apiFetch(`${BASE}/events/${eventId}`, {
+    method: 'PATCH',
+    json: payload,
+  });
+  return unwrap(response);
+}
+
+export async function deleteArenaEvent(eventId) {
+  const response = await apiFetch(`${BASE}/events/${eventId}`, { method: 'DELETE' });
+  return unwrap(response);
+}
+
+export async function publishArenaEvent(eventId) {
+  const response = await apiFetch(`${BASE}/events/${eventId}/publish`, {
+    method: 'POST',
+  });
+  return unwrap(response);
+}
+
+export async function claimArenaEventResult(eventId, participantToken) {
+  const response = await apiFetch(`${BASE}/events/${eventId}/claim`, {
+    method: 'POST',
+    headers: participantHeaders(participantToken),
+  });
+  return unwrap(response);
+}
+
 export function arenaWsUrl() {
   if (import.meta.env.VITE_ARENA_WS_URL) return import.meta.env.VITE_ARENA_WS_URL;
   if (import.meta.env.DEV) return 'ws://localhost:8001/ws/arena';

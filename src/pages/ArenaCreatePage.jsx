@@ -36,18 +36,18 @@ const labelClass = 'mb-1.5 block text-xs font-semibold uppercase tracking-wide t
 export default function ArenaCreatePage() {
   const navigate = useNavigate();
   const tier = useSubscriptionStore((s) => s.tier);
-  const questionLimit = useSubscriptionStore((s) => s.questionLimit);
   const questionMin = useSubscriptionStore((s) => s.questionMin);
   const openUpgrade = useSubscriptionStore((s) => s.openUpgrade);
   const refreshSubscription = useSubscriptionStore((s) => s.refresh);
   const isPremium = tier === 'premium';
+  const maxQuestions = isPremium ? 50 : 20;
 
   const [source, setSource] = useState('topic');
   const [title, setTitle] = useState('');
   const [subject, setSubject] = useState('');
   const [topic, setTopic] = useState('');
   const [file, setFile] = useState(null);
-  const [count, setCount] = useState(10);
+  const [count, setCount] = useState(20);
   const [difficulty, setDifficulty] = useState('medium');
   const [wantMcq, setWantMcq] = useState(true);
   const [wantTf, setWantTf] = useState(false);
@@ -64,10 +64,10 @@ export default function ArenaCreatePage() {
   }, []);
 
   useEffect(() => {
-    const max = Math.max(1, questionLimit || 10);
+    const max = Math.max(1, maxQuestions);
     const min = Math.max(1, questionMin || 1);
     setCount((current) => Math.min(Math.max(current, min), max));
-  }, [questionLimit, questionMin]);
+  }, [maxQuestions, questionMin]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -273,12 +273,12 @@ export default function ArenaCreatePage() {
                     id="arena-count"
                     type="number"
                     min={1}
-                    max={questionLimit || 50}
+                    max={maxQuestions}
                     value={count}
                     onChange={(event) => setCount(Number(event.target.value))}
                     className={fieldClass}
                   />
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Plan limit: {questionLimit} questions.</p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Plan limit: {maxQuestions} questions.</p>
                 </div>
                 <div>
                   <label htmlFor="arena-difficulty" className={labelClass}>Difficulty</label>

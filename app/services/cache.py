@@ -29,6 +29,8 @@ class CacheService(Generic[T]):
                 settings.REDIS_URL,
                 encoding="utf-8",
                 decode_responses=True,
+                socket_connect_timeout=0.2,
+                socket_timeout=0.2,
             )
         return self._client
     
@@ -204,7 +206,7 @@ class RateLimitCache(CacheService):
                 return True, limit - count - 1
             except Exception:
                 # Retry Redis soon, but enforce limits locally meanwhile.
-                self._redis_retry_at = now + 30.0
+                self._redis_retry_at = now + 60.0
 
         async with self._local_lock:
             return self._local_check(identifier, limit, window_seconds)
