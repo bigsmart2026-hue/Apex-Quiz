@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse
 
 from app.config.settings import get_settings
 from app.api import api_router
+from app.arena.realtime.app import router as arena_realtime_router
 from app.share_preview import (
     build_share_page,
     decode_share_payload,
@@ -91,6 +92,7 @@ def create_app() -> FastAPI:
     
     # Include API router
     app.include_router(api_router)
+    app.include_router(arena_realtime_router)
 
     @app.get(
         "/share/{payload}",

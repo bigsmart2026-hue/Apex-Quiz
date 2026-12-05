@@ -18,7 +18,7 @@ from contextlib import suppress
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, FastAPI, Query, WebSocket, WebSocketDisconnect
 
 from app.arena.models import ArenaParticipant, ArenaRoom
 from app.arena.services import gameplay, rooms
@@ -36,6 +36,7 @@ app = FastAPI(
     docs_url="/docs" if settings.DEBUG else None,
     redoc_url=None,
 )
+router = APIRouter()
 
 
 def _utc_timestamp() -> str:
@@ -237,7 +238,7 @@ async def _heartbeat_loop(websocket: WebSocket) -> None:
             return
 
 
-@app.websocket("/ws/arena")
+@router.websocket("/ws/arena")
 async def arena_websocket(
     websocket: WebSocket,
     ticket: Optional[str] = Query(default=None),
@@ -337,3 +338,6 @@ async def arena_websocket(
             except Exception:
                 await session.rollback()
                 logger.exception("Arena disconnect persistence failed")
+
+
+app.include_router(router)

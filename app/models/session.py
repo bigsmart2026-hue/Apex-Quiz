@@ -116,6 +116,22 @@ def _upgrade_schema(sync_conn) -> None:
                 )
                 participant_columns.add(name)
 
+        if "guest_id" in participant_columns:
+            try:
+                sync_conn.execute(
+                    text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS "
+                        "uq_arena_participants_room_guest "
+                        "ON arena_participants (room_id, guest_id) "
+                        "WHERE guest_id IS NOT NULL"
+                    )
+                )
+            except Exception:
+                logger.warning(
+                    "Could not create Arena guest unique index",
+                    exc_info=True,
+                )
+
     # Preserve identifiers from the old Stripe-named columns when present.
     if "stripe_customer_id" in existing:
         sync_conn.execute(
@@ -134,19 +150,16 @@ def _upgrade_schema(sync_conn) -> None:
 
 
 async def init_db() -> None:
-    """Initialize database tables and apply lightweight schema upgrades.
+    """Initialize database tables and apply idempotent schema upgrades.
 
-    When Arena is enabled against PostgreSQL, schema changes are owned by
-    Alembic (run ``alembic upgrade head`` as a deploy step). SQLite remains on
-    ``create_all`` so local development and the existing test suite keep
-    working without a migration step.
+    ``create_all`` only creates missing tables, and ``_upgrade_schema`` only
+    adds missing columns/indexes, so this is safe to run on every startup.
+    Alembic migrations remain available for controlled schema changes.
     """
     if settings.ARENA_ENABLED and not _is_sqlite:
         logger.info(
-            "Arena enabled: PostgreSQL schema is managed by Alembic; "
-            "skipping create_all"
+            "Arena enabled: applying idempotent PostgreSQL schema compatibility upgrades"
         )
-        return
 
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)

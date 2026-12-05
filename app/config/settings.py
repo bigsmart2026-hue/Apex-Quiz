@@ -106,7 +106,7 @@ class Settings(BaseSettings):
     TRUST_PROXY_HEADERS: bool = False
 
     # Arena (real-time competitive mode)
-    ARENA_ENABLED: bool = False
+    ARENA_ENABLED: bool = True
     ARENA_MAX_PLAYERS_FREE: int = 25
     ARENA_MAX_PLAYERS_PREMIUM: int = 100
     ARENA_MAX_SPECTATORS: int = 200
