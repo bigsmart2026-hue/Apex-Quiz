@@ -27,10 +27,12 @@ async def readiness_check():
         "redis": "unknown",
         "gemini": "unknown",
     }
+    database_dialect = "unknown"
     
     # Check database
     try:
         from app.models.session import engine
+        database_dialect = engine.dialect.name
         async with engine.begin() as conn:
             await conn.execute(text("SELECT 1"))
         checks["database"] = "healthy"
@@ -61,4 +63,5 @@ async def readiness_check():
     return {
         "status": "ready" if all_healthy else "degraded",
         "checks": checks,
+        "database_dialect": database_dialect,
     }
